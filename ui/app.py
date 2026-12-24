@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 from pfbench import (APP_NAME, __version__, compare, diagram, engine, geo, io_formats,  # noqa: E402
                     avc, maintenance, n1, network, optimize, protection, renewable, report, socp, solver_adapter, templates, timeseries)
 from pfbench.core import (DEFAULT_CASE, WORKSPACE, Project, ProjectLoadError,  # noqa: E402
-                          list_projects, safe_name, validate_tables, build_net)
+                          ProjectSaveError, list_projects, safe_name, validate_tables, build_net)
 from pfbench.logging_utils import setup_logging  # noqa: E402
 from pfbench.labels import CALC_LABELS, ELEMENT_LABELS, SCHEMAS  # noqa: E402
 from ui.parsers import (_parse_list,
@@ -111,9 +111,15 @@ def load_project(path: Path):
 def create_project(name: str, template: str):
     net = templates.BUILDERS[template]()
     p = Project.create(name, net)
-    p.save(WORKSPACE / safe_name(name))
+    try:
+        p.save(WORKSPACE / safe_name(name))
+    except ProjectSaveError as exc:
+        st.error(str(exc))
+        _LOGGER.warning("界面创建工程保存失败：%s", exc)
+        return False
     load_project(p.path)
     st.session_state.result = None
+    return True
 
 
 def num_fmt(df, fmt: str = "%.2f"):
@@ -125,8 +131,14 @@ def num_fmt(df, fmt: str = "%.2f"):
 def save_project():
     p = st.session_state.project
     if p is None:
-        return
-    p.save(st.session_state.path)
+        return False
+    try:
+        p.save(st.session_state.path)
+        return True
+    except ProjectSaveError as exc:
+        st.error(str(exc))
+        _LOGGER.warning("界面保存工程失败：%s", exc)
+        return False
 
 
 _init_state()
@@ -1527,6 +1539,8 @@ with tabs[8]:
                 st.rerun()
             except Exception as exc:  # noqa: BLE001
                 st.error(f"导入失败：{exc}")
+                _LOGGER.warning("导入 CGMES 工程失败：%s", exc)
+                _LOGGER.warning("导入 CSV 工程失败：%s", exc)
 
     with imp2:
         st.markdown("**CGMES / CIM（.xml，可多选）**")
@@ -1563,3 +1577,4 @@ with tabs[8]:
             st.rerun()
         except Exception as exc:  # noqa: BLE001
             st.error(f"导入失败：{exc}")
+            _LOGGER.warning("导入 JSON 工程失败：%s", exc)

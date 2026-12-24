@@ -19,6 +19,10 @@ _LOGGER = logging.getLogger("pfbench.core")
 
 class ProjectLoadError(RuntimeError):
     """工程文件无法读取或格式损坏。"""
+
+
+class ProjectSaveError(RuntimeError):
+    """工程文件无法写入。"""
 import pandapower as pp
 
 from .labels import SCHEMAS, ELEMENT_LABELS
@@ -429,21 +433,25 @@ class Project:
     def save(self, path: Path | None = None) -> Path:
         path = Path(path) if path else self.path
         if path is None:
-            raise ValueError("未指定工程保存路径")
-        path = path.with_suffix("") if path.suffix == ".json" else path
-        path.mkdir(parents=True, exist_ok=True)
-        net_clean = copy.deepcopy(self.net)
-        for key in [k for k in list(net_clean.keys()) if k.startswith("res_")]:
-            del net_clean[key]
-        net_json = pp.to_json(net_clean)
-        (path / "net.json").write_text(net_json, encoding="utf-8")
-        meta = {
-            "name": self.name, "created": self.created, "description": self.description,
-            "cases": self.cases, "active_case": self.active_case,
-        }
-        (path / "project.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-        self.path = path
-        return path
+            raise ProjectSaveError("未指定工程保存路径")
+        try:
+            path = path.with_suffix("") if path.suffix == ".json" else path
+            path.mkdir(parents=True, exist_ok=True)
+            net_clean = copy.deepcopy(self.net)
+            for key in [k for k in list(net_clean.keys()) if k.startswith("res_")]:
+                del net_clean[key]
+            net_json = pp.to_json(net_clean)
+            (path / "net.json").write_text(net_json, encoding="utf-8")
+            meta = {
+                "name": self.name, "created": self.created, "description": self.description,
+                "cases": self.cases, "active_case": self.active_case,
+            }
+            (path / "project.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.path = path
+            return path
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.exception("保存工程失败：%s", path)
+            raise ProjectSaveError(f"保存工程失败（{path.name}）：{exc}") from exc
 
     @classmethod
     def load(cls, path: Path) -> "Project":

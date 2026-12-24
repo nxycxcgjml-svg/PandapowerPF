@@ -16,12 +16,14 @@ def plan_maintenance(windows, crews: list | None = None, switching_steps: int = 
                      cost_per_task: float = 0.0, outage_mw: float = 0.0,
                      outage_price: float = 0.0) -> dict:
     """为检修窗口分配班组并生成操作票，检测班组时间冲突。"""
-    crews = list(crews) if crews else ["班组A", "班组B"]
+    try:
+        windows = normalize_windows(windows)
+        crews = normalize_crews(crews)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("检修排程输入无效：%s", exc)
+        return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
-    for i, (a, b) in enumerate(windows or []):
-        a, b = int(a), int(b)
-        if b <= a:
-            continue
+    for i, (a, b) in enumerate(windows):
         tasks.append({"任务": f"M{i+1}", "开始": a, "结束": b})
     if not tasks:
         return {"ok": False, "message": "没有检修窗口。"}
@@ -71,7 +73,7 @@ def plan_maintenance_milp(windows, crews: list | None = None, switching_steps: i
         windows = normalize_windows(windows)
         crews = normalize_crews(crews)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("操作票排程输入无效：%s", exc)
+        _LOGGER.warning("检修排程输入无效：%s", exc)
         return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
     for i, (a, b) in enumerate(windows or []):
@@ -152,7 +154,7 @@ def plan_maintenance_shift(windows, crews: list | None = None, max_shift: int = 
         windows = normalize_windows(windows)
         crews = normalize_crews(crews)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("操作票排程输入无效：%s", exc)
+        _LOGGER.warning("检修排程输入无效：%s", exc)
         return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
     for i, (a, b) in enumerate(windows):
@@ -268,7 +270,7 @@ def plan_maintenance_ops(windows, crews: list | None = None, crew_skills: dict |
         windows = normalize_windows(windows)
         crews = normalize_crews(crews)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("操作票排程输入无效：%s", exc)
+        _LOGGER.warning("检修排程输入无效：%s", exc)
         return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
     for i, (a, b) in enumerate(windows):
@@ -375,14 +377,14 @@ def plan_maintenance_ops_multi(windows, crews: list | None = None, crew_skills: 
     """操作票跨班组多技能 MILP：三道工序可分别由具备相应技能的班组完成。"""
     from scipy.optimize import milp, LinearConstraint, Bounds
     import numpy as np
-    crews = list(crews) if crews else ["班组A", "班组B"]
-    tickets = []
-    for i, (a, b) in enumerate(windows or []):
-        a, b = int(a), int(b)
-        if b > a:
-            tickets.append({"任务": f"M{i+1}", "原开始": a, "结束": b, "时长": b - a})
-    if not tickets:
-        return {"ok": False, "message": "没有检修窗口。"}
+    try:
+        windows = normalize_windows(windows)
+        crews = normalize_crews(crews)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("跨班组操作票输入无效：%s", exc)
+        return {"ok": False, "message": f"输入无效：{exc}"}
+    tickets = [{"任务": f"M{i+1}", "原开始": a, "结束": b, "时长": b - a}
+               for i, (a, b) in enumerate(windows)]
     Tn, Cn = len(tickets), len(crews)
     ops = []
     for i, tsk in enumerate(tickets):
@@ -650,14 +652,14 @@ def plan_maintenance_ops_slots(windows, crews: list | None = None, crew_skills: 
     """分时段人数约束操作票排程：时间索引 0-1 变量，班组并行人数上限。"""
     from scipy.optimize import milp, LinearConstraint, Bounds
     import numpy as np
-    crews = list(crews) if crews else ["班组A", "班组B"]
-    tickets = []
-    for i, (a, b) in enumerate(windows or []):
-        a, b = int(a), int(b)
-        if b > a:
-            tickets.append({"任务": f"M{i+1}", "原开始": a, "结束": b, "时长": b - a})
-    if not tickets:
-        return {"ok": False, "message": "没有检修窗口。"}
+    try:
+        windows = normalize_windows(windows)
+        crews = normalize_crews(crews)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("分时人数操作票输入无效：%s", exc)
+        return {"ok": False, "message": f"输入无效：{exc}"}
+    tickets = [{"任务": f"M{i+1}", "原开始": a, "结束": b, "时长": b - a}
+               for i, (a, b) in enumerate(windows)]
     Tn, Cn = len(tickets), len(crews)
     ops = []
     for i, tsk in enumerate(tickets):

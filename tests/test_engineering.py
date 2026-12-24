@@ -8,7 +8,7 @@ from pathlib import Path
 
 BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
 sys.path.insert(0, BASE)
-from pfbench.core import Project, ProjectLoadError, WORKSPACE
+from pfbench.core import Project, ProjectLoadError, ProjectSaveError, WORKSPACE
 from pfbench import certificates, engine, maintenance, solver_adapter
 from pfbench.logging_utils import get_logger, setup_logging
 from ui import parsers
@@ -37,6 +37,42 @@ class EngineeringTest(unittest.TestCase):
             with self.assertLogs("pfbench.core", level="ERROR"):
                 with self.assertRaises(ProjectLoadError):
                     Project.load(Path(tmp) / "missing")
+
+    def test_project_save_error(self):
+        p = Project.load(WORKSPACE / "示例工程 - IEEE 9 节点")
+        with tempfile.TemporaryDirectory() as tmp:
+            blocker = Path(tmp) / "blocker"
+            blocker.write_text("x", encoding="utf-8")
+            with self.assertLogs("pfbench.core", level="ERROR"):
+                with self.assertRaises(ProjectSaveError):
+                    p.save(blocker / "project")
+
+    def test_all_maintenance_entry_validation(self):
+        entries = [
+            (maintenance.plan_maintenance, "基础排程"),
+            (maintenance.plan_maintenance_milp, "MILP 排程"),
+            (maintenance.plan_maintenance_shift, "平移排程"),
+            (maintenance.plan_maintenance_ops, "操作票"),
+            (maintenance.plan_maintenance_ops_multi, "跨班组多技能"),
+            (maintenance.plan_maintenance_ops_slots, "分时人数"),
+        ]
+        for fn, label in entries:
+            with self.subTest(fn=label, case="bad_window"):
+                with self.assertLogs("pfbench.maintenance", level="WARNING"):
+                    r = fn([(5, 5)])
+                self.assertFalse(r.get("ok"), label)
+                self.assertIn("输入无效", r.get("message", ""))
+            with self.subTest(fn=label, case="dup_crews"):
+                with self.assertLogs("pfbench.maintenance", level="WARNING"):
+                    r = fn([(9, 11)], crews=["班组A", "班组A"])
+                self.assertFalse(r.get("ok"), label)
+                self.assertIn("班组名称不能重复", r.get("message", ""))
+        with self.subTest(fn="two_stage", case="bad_window"):
+            with self.assertLogs("pfbench.maintenance", level="WARNING"):
+                r = maintenance.plan_maintenance_ops_individuals_two_stage(
+                    [(5, 5)], [{"name": "张三", "crew": "班组A", "skills": {"高压": 2}}])
+            self.assertFalse(r.get("ok"))
+            self.assertIn("输入无效", r.get("message", ""))
 
     def test_maintenance_input_validation(self):
         with self.assertLogs("pfbench.maintenance", level="WARNING"):
