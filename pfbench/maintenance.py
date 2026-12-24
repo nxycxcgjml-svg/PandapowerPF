@@ -345,8 +345,7 @@ def plan_maintenance_ops(windows, crews: list | None = None, crew_skills: dict |
              "停电损失(元)": round(total_loss, 1),
              "技能匹配": ("是" if (crew_skills and task_skills) else "未启用"),
              "先后校验": "通过"}
-    stats["人员占用矩阵行数"] = len(person_occ)
-    return {"ok": True, "table": df, "stats": stats, "person_occupancy": person_occ}
+    return {"ok": True, "table": df, "stats": stats}
 
 def plan_maintenance_ops_multi(windows, crews: list | None = None, crew_skills: dict | None = None,
                                task_skills: list | None = None, op_skills: list | None = None,

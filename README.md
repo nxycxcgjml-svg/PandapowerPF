@@ -26,6 +26,12 @@ cd D:\PandapowerPF
 .\.venv\Scripts\python.exe -m pfbench.cli demo --template "IEEE 9 节点"
 ```
 
+运行自动化回归测试（覆盖潮流/短路/时序/N-1/保护、SOCP/SDP/MISOCP、检修/AVC、界面流程与策略迁移）：
+
+```powershell
+.\.venv\Scripts\python.exe ci_tests.py
+```
+
 ---
 
 ## 二、目录结构
@@ -64,9 +70,10 @@ D:\PandapowerPF\
 ├─ requirements.txt       运行时依赖清单（pip freeze）
 ├─ requirements-ci.txt    CI 依赖清单
 ├─ constraints-ci.txt     CI 依赖版本约束
-├─ tests\                 策略回归测试
-├─ ci_policy_regression.py CI 测试入口
-└─ .github\workflows\policy-regression.yml  GitHub Actions 自动回归
+├─ tests\                 策略、核心数值、优化与界面回归测试
+├─ ci_tests.py            全量回归测试入口
+├─ ci_policy_regression.py 策略专项回归入口
+└─ .github\workflows\regression.yml  GitHub Actions 自动回归
 ```
 
 ---
@@ -264,4 +271,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.5.0 · 2026-12-24
+版本 5.6.0 · 2026-12-24

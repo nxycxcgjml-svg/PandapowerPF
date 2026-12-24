@@ -1,0 +1,55 @@
+# -*- coding: utf-8 -*-
+"""界面流程回归：打开工程、运行潮流、切换短路并运行。"""
+import os
+import sys
+import unittest
+
+BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
+sys.path.insert(0, BASE)
+from streamlit.testing.v1 import AppTest
+
+
+class UIFlowTest(unittest.TestCase):
+    def _app(self):
+        at = AppTest.from_file(os.path.join(BASE, "ui", "app.py"), default_timeout=600)
+        at.run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        return at
+
+    def _open(self, at, name):
+        at.selectbox(key="sel_project").select(name).run()
+        btn = [b for b in at.button if b.label == "打开"]
+        self.assertTrue(btn)
+        btn[0].click().run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+
+    def test_open_project_and_run_loadflow(self):
+        at = self._app()
+        self._open(at, "示例工程 - IEEE 9 节点")
+        btn = [b for b in at.button if "运行当前算例" in b.label]
+        self.assertTrue(btn)
+        btn[0].click().run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        res = at.session_state["result"]
+        self.assertTrue(res["ok"], res.get("message"))
+        self.assertEqual(res["calc"], "loadflow")
+        summary = at.session_state["summary"]
+        self.assertIsNotNone(summary)
+        self.assertLessEqual(abs(float(summary["网损(MW)"]) - 4.9547), 5e-3)
+
+    def test_switch_to_shortcircuit_and_run(self):
+        at = self._app()
+        self._open(at, "示例工程 - IEEE 9 节点")
+        at.selectbox(key="calc_type").select("短路计算").run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        btn = [b for b in at.button if "开始计算" in b.label]
+        self.assertTrue(btn)
+        btn[0].click().run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        res = at.session_state["result"]
+        self.assertTrue(res["ok"], res.get("message"))
+        self.assertEqual(res["calc"], "shortcircuit")
+
+
+if __name__ == "__main__":
+    unittest.main()
