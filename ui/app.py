@@ -115,7 +115,8 @@ def create_project(name: str, template: str):
         p.save(WORKSPACE / safe_name(name))
     except ProjectSaveError as exc:
         st.error(str(exc))
-        _LOGGER.warning("界面创建工程保存失败：%s", exc)
+        _LOGGER.warning("界面创建工程保存失败：%s", exc,
+                        extra={"event": "ui_project_save_failed"})
         return False
     load_project(p.path)
     st.session_state.result = None
@@ -137,7 +138,8 @@ def save_project():
         return True
     except ProjectSaveError as exc:
         st.error(str(exc))
-        _LOGGER.warning("界面保存工程失败：%s", exc)
+        _LOGGER.warning("界面保存工程失败：%s", exc,
+                        extra={"event": "ui_project_save_failed"})
         return False
 
 
@@ -1499,13 +1501,23 @@ with tabs[8]:
     st.markdown("### 导出")
     c1, c2, c3 = st.columns(3)
     if c1.button("📦 导出 CSV 工程包", use_container_width=True):
-        path = io_formats.export_csv_zip(p, OUTPUT / f"{safe_name(p.name)}_csv.zip")
-        ss["csv_zip"] = str(path)
-        st.success(f"已生成：{path.name}")
+        try:
+            path = io_formats.export_csv_zip(p, OUTPUT / f"{safe_name(p.name)}_csv.zip")
+            ss["csv_zip"] = str(path)
+            st.success(f"已生成：{path.name}")
+        except Exception as exc:  # noqa: BLE001
+            st.error(f"导出失败：{exc}")
+            _LOGGER.warning("导出 CSV 工程包失败：%s", exc,
+                            extra={"event": "ui_export_failed", "kind": "csv"})
     if c2.button("🗂 导出 pandapower JSON", use_container_width=True):
-        path = io_formats.export_json(p.net, OUTPUT / f"{safe_name(p.name)}.json")
-        ss["json_path"] = str(path)
-        st.success(f"已生成：{path.name}")
+        try:
+            path = io_formats.export_json(p.net, OUTPUT / f"{safe_name(p.name)}.json")
+            ss["json_path"] = str(path)
+            st.success(f"已生成：{path.name}")
+        except Exception as exc:  # noqa: BLE001
+            st.error(f"导出失败：{exc}")
+            _LOGGER.warning("导出 pandapower JSON 失败：%s", exc,
+                            extra={"event": "ui_export_failed", "kind": "json"})
     ok_cim, reason = io_formats.cim_export_supported()
     if c3.button("🌐 导出 CGMES", use_container_width=True, disabled=not ok_cim):
         st.info(reason)

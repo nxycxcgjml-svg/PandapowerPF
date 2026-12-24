@@ -122,7 +122,8 @@ def run_calculation(net, case: dict) -> dict:
         ok = False
         msg = f"{type(exc).__name__}: {exc}"
         detail = traceback.format_exc()
-        _LOGGER.error("计算失败 calc=%s: %s", calc, msg)
+        _LOGGER.error("计算失败 calc=%s: %s", calc, msg,
+                      extra={"event": "calc_failed", "calc": calc, "error": msg})
     seconds = time.perf_counter() - t0
     return {
         "ok": ok, "calc": calc, "calc_label": CALC_LABELS.get(calc, calc),

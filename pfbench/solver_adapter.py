@@ -543,7 +543,8 @@ def load_solver_policy(force: bool = False) -> dict:
                 _LOAD_INFO["signature_ok"] = sig_ok
                 if not sig_ok:
                     _LOAD_INFO["warnings"].append("策略文件签名字段校验失败")
-                    _LOGGER.warning("策略文件签名字段校验失败：%s", _POLICY_PATH)
+                    _LOGGER.warning("策略文件签名字段校验失败：%s", _POLICY_PATH,
+                                    extra={"event": "policy_signature_failed", "path": str(_POLICY_PATH)})
                     if MIGRATION_POLICY.get("signature_failure") == "reject":
                         _LOAD_INFO["warnings"].append("按签名失败策略拒绝加载，使用默认值")
                         _LOGGER.warning("按签名失败策略拒绝加载，使用默认值")
@@ -551,7 +552,8 @@ def load_solver_policy(force: bool = False) -> dict:
                         return _merge_policy(_default_policy(), SOLVER_POLICY)
             if not ok:
                 _LOAD_INFO["warnings"].append("策略文件校验和不匹配")
-                _LOGGER.warning("策略文件校验和不匹配：%s", _POLICY_PATH)
+                _LOGGER.warning("策略文件校验和不匹配：%s", _POLICY_PATH,
+                                extra={"event": "policy_checksum_mismatch", "path": str(_POLICY_PATH)})
                 if MIGRATION_POLICY.get("checksum_mismatch") == "reject":
                     _LOAD_INFO["warnings"].append("按策略拒绝加载，使用默认值")
                     _LOGGER.warning("按校验和策略拒绝加载，使用默认值")
@@ -765,7 +767,8 @@ def import_solver_policy(path: str, replace: bool | None = None,
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
     except Exception as exc:  # noqa: BLE001
-        _LOGGER.warning("导入策略失败：%s", exc)
+        _LOGGER.warning("导入策略失败：%s", exc,
+                        extra={"event": "policy_import_failed", "path": str(path)})
         out = get_effective_policy()
         out["_import"] = {"mode": mode, "ok": False, "error": str(exc)[:200]}
         return out

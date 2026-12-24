@@ -37,6 +37,19 @@ class UIFlowTest(unittest.TestCase):
         self.assertIsNotNone(summary)
         self.assertLessEqual(abs(float(summary["网损(MW)"]) - 4.9547), 5e-3)
 
+    def test_export_csv_and_json(self):
+        at = self._app()
+        self._open(at, "示例工程 - IEEE 9 节点")
+        for label, session_key in (("导出 CSV 工程包", "csv_zip"),
+                                   ("导出 pandapower JSON", "json_path")):
+            btn = [b for b in at.button if label in b.label]
+            self.assertTrue(btn, label)
+            btn[0].click().run()
+            self.assertFalse(list(at.exception), [e.value for e in at.exception])
+            path = at.session_state.get(session_key)
+            self.assertIsNotNone(path)
+            self.assertTrue(os.path.exists(path), path)
+
     def test_switch_to_shortcircuit_and_run(self):
         at = self._app()
         self._open(at, "示例工程 - IEEE 9 节点")

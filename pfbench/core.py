@@ -450,7 +450,8 @@ class Project:
             self.path = path
             return path
         except Exception as exc:  # noqa: BLE001
-            _LOGGER.exception("保存工程失败：%s", path)
+            _LOGGER.exception("保存工程失败：%s", path,
+                              extra={"event": "project_save_failed", "path": str(path)})
             raise ProjectSaveError(f"保存工程失败（{path.name}）：{exc}") from exc
 
     @classmethod
@@ -464,7 +465,8 @@ class Project:
                        active_case=int(meta.get("active_case", 0)), path=path,
                        created=meta.get("created", ""), description=meta.get("description", ""))
         except Exception as exc:  # noqa: BLE001
-            _LOGGER.exception("打开工程失败：%s", path)
+            _LOGGER.exception("打开工程失败：%s", path,
+                              extra={"event": "project_load_failed", "path": str(path)})
             raise ProjectLoadError(f"打开工程失败（{path.name}）：{exc}") from exc
 
     @classmethod

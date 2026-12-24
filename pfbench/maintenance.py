@@ -7,7 +7,8 @@ import logging
 import pandas as pd
 
 from .maintenance_inputs import (MaintenanceInputError, normalize_crews,
-                                 normalize_individuals, normalize_windows)
+                                 normalize_individuals, normalize_windows,
+                                 validate_advanced_options)
 
 _LOGGER = logging.getLogger("pfbench.maintenance")
 
@@ -20,7 +21,7 @@ def plan_maintenance(windows, crews: list | None = None, switching_steps: int = 
         windows = normalize_windows(windows)
         crews = normalize_crews(crews)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("检修排程输入无效：%s", exc)
+        _LOGGER.warning("检修排程输入无效：%s", exc, extra={"event": "maintenance_input_invalid"})
         return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
     for i, (a, b) in enumerate(windows):
@@ -73,7 +74,7 @@ def plan_maintenance_milp(windows, crews: list | None = None, switching_steps: i
         windows = normalize_windows(windows)
         crews = normalize_crews(crews)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("检修排程输入无效：%s", exc)
+        _LOGGER.warning("检修排程输入无效：%s", exc, extra={"event": "maintenance_input_invalid"})
         return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
     for i, (a, b) in enumerate(windows or []):
@@ -154,7 +155,7 @@ def plan_maintenance_shift(windows, crews: list | None = None, max_shift: int = 
         windows = normalize_windows(windows)
         crews = normalize_crews(crews)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("检修排程输入无效：%s", exc)
+        _LOGGER.warning("检修排程输入无效：%s", exc, extra={"event": "maintenance_input_invalid"})
         return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
     for i, (a, b) in enumerate(windows):
@@ -270,7 +271,7 @@ def plan_maintenance_ops(windows, crews: list | None = None, crew_skills: dict |
         windows = normalize_windows(windows)
         crews = normalize_crews(crews)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("检修排程输入无效：%s", exc)
+        _LOGGER.warning("检修排程输入无效：%s", exc, extra={"event": "maintenance_input_invalid"})
         return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
     for i, (a, b) in enumerate(windows):
@@ -381,7 +382,13 @@ def plan_maintenance_ops_multi(windows, crews: list | None = None, crew_skills: 
         windows = normalize_windows(windows)
         crews = normalize_crews(crews)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("跨班组操作票输入无效：%s", exc)
+        _LOGGER.warning("跨班组操作票输入无效：%s", exc, extra={"event": "maintenance_input_invalid"})
+        return {"ok": False, "message": f"输入无效：{exc}"}
+    try:
+        validate_advanced_options(crews=crews, switching_steps=switching_steps,
+                                  max_shift=max_shift, crew_hours=crew_hours)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("跨班组操作票高级参数无效：%s", exc, extra={"event": "maintenance_advanced_invalid"})
         return {"ok": False, "message": f"输入无效：{exc}"}
     tickets = [{"任务": f"M{i+1}", "原开始": a, "结束": b, "时长": b - a}
                for i, (a, b) in enumerate(windows)]
@@ -656,7 +663,22 @@ def plan_maintenance_ops_slots(windows, crews: list | None = None, crew_skills: 
         windows = normalize_windows(windows)
         crews = normalize_crews(crews)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("分时人数操作票输入无效：%s", exc)
+        _LOGGER.warning("分时人数操作票输入无效：%s", exc, extra={"event": "maintenance_input_invalid"})
+        return {"ok": False, "message": f"输入无效：{exc}"}
+    try:
+        validate_advanced_options(
+            crews=crews, day_length=day_length, days=days,
+            switching_steps=switching_steps, max_shift=max_shift,
+            handover_slots=handover_slots, handover_helper_count=handover_helper_count,
+            handover_joint=handover_joint, handover_helper_limit=max(1, len(crews) - 1),
+            headcount=headcount, crew_hours=crew_hours,
+            crew_shifts=crew_shifts, crew_rotations=crew_rotations,
+            crew_vacation=crew_vacation, crew_vacation_days=crew_vacation_days,
+            crew_partial_vacation=crew_partial_vacation,
+            crew_available=crew_available, max_consecutive_days=max_consecutive_days,
+            min_rest_days=min_rest_days, min_rest_steps=min_rest_steps)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("分时人数操作票高级参数无效：%s", exc, extra={"event": "maintenance_advanced_invalid"})
         return {"ok": False, "message": f"输入无效：{exc}"}
     tickets = [{"任务": f"M{i+1}", "原开始": a, "结束": b, "时长": b - a}
                for i, (a, b) in enumerate(windows)]
@@ -1177,7 +1199,7 @@ def plan_maintenance_ops_individuals(windows, individuals: list, crew_shifts: di
         windows = normalize_windows(windows)
         individuals = normalize_individuals(individuals)
     except MaintenanceInputError as exc:
-        _LOGGER.warning("个人级排班输入无效：%s", exc)
+        _LOGGER.warning("个人级排班输入无效：%s", exc, extra={"event": "maintenance_input_invalid"})
         return {"ok": False, "message": f"输入无效：{exc}"}
     tickets = [{"任务": f"M{i+1}", "原开始": a, "结束": b, "时长": b - a} for i, (a, b) in enumerate(windows)]
     Tn = len(tickets)
@@ -1190,6 +1212,24 @@ def plan_maintenance_ops_individuals(windows, individuals: list, crew_shifts: di
     H = max(t["结束"] for t in tickets) + max_shift + 2 * switching_steps + 5
     # 班组可用时段（复用 slots 的构造逻辑）
     crews = sorted({str(p_.get("crew", "班组A")) for p_ in individuals})
+    try:
+        _cnt = {c_: sum(1 for ind_ in individuals if str(ind_.get("crew", "")) == c_)
+                for c_ in crews}
+        _helper_limit = max(0, min(len(individuals) - _cnt[c_] for c_ in crews))
+        validate_advanced_options(
+            crews=crews, individuals=individuals, day_length=day_length, days=days,
+            switching_steps=switching_steps, max_shift=max_shift,
+            handover_slots=handover_slots, handover_helper_count=handover_helper_count,
+            handover_joint=handover_joint, handover_helper_limit=_helper_limit,
+            headcount=headcount, crew_hours=crew_hours,
+            crew_shifts=crew_shifts, crew_rotations=crew_rotations,
+            crew_vacation=crew_vacation, crew_vacation_days=crew_vacation_days,
+            crew_partial_vacation=crew_partial_vacation,
+            individual_shifts=individual_shifts, individual_leave=individual_leave,
+            crew_available=crew_available)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("个人级排班高级参数无效：%s", exc, extra={"event": "maintenance_advanced_invalid"})
+        return {"ok": False, "message": f"输入无效：{exc}"}
     ndays_ = max(1, (H + max(1, int(day_length)) - 1) // max(1, int(day_length)))
     avail_map = {}
     for cname in crews:

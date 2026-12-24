@@ -9,7 +9,7 @@ from pathlib import Path
 from . import APP_NAME, __version__
 from . import diagram, engine, report, templates
 from .core import WORKSPACE, Project, ProjectLoadError, list_projects, safe_name
-from .logging_utils import get_logger, setup_logging
+from .logging_utils import get_logger, search_logs, setup_logging
 
 OUTPUT = Path(__file__).resolve().parents[1] / "output"
 
@@ -84,6 +84,19 @@ def cmd_info(args):
     return 0
 
 
+def cmd_logs(args):
+    import json
+    rows = search_logs(query=args.query, level=args.level, logger=args.logger,
+                       event=args.event, since=args.since, until=args.until,
+                       limit=args.limit)
+    if not rows:
+        print("没有匹配的结构化日志。")
+        return 0
+    for row in rows:
+        print(json.dumps(row, ensure_ascii=False))
+    return 0
+
+
 def main(argv=None):
     setup_logging()
     _log = get_logger("cli")
@@ -104,6 +117,16 @@ def main(argv=None):
 
     i = sub.add_parser("info", help="显示环境信息")
     i.set_defaults(func=cmd_info)
+
+    g = sub.add_parser("logs", help="检索 JSONL 结构化日志")
+    g.add_argument("--query", default=None, help="全文关键字")
+    g.add_argument("--level", default=None, help="日志级别，如 ERROR/WARNING")
+    g.add_argument("--logger", default=None, help="logger 前缀，如 pfbench.solver_adapter")
+    g.add_argument("--event", default=None, help="事件名")
+    g.add_argument("--since", default=None, help="起始时间(ISO 前缀)")
+    g.add_argument("--until", default=None, help="结束时间(ISO 前缀)")
+    g.add_argument("--limit", type=int, default=100, help="最大返回条数")
+    g.set_defaults(func=cmd_logs)
 
     args = ap.parse_args(argv)
     if not getattr(args, "func", None):

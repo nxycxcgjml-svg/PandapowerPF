@@ -36,7 +36,14 @@ cd D:\PandapowerPF
 .\.venv\Scripts\python.exe ci_tests.py --group engineering  # 工程化接口/校验/日志
 ```
 
-CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行；启动时日志写入 `output/logs/pfbench.log`。
+CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行。
+
+启动时日志同时写入文本文件 `output/logs/pfbench.log` 与 JSONL 结构化日志 `output/logs/pfbench.jsonl`。结构化日志支持检索：
+
+```powershell
+.\.venv\Scripts\python.exe -m pfbench.cli logs --level ERROR --event calc_failed --limit 20
+.\.venv\Scripts\python.exe -m pfbench.cli logs --query 检修 --logger pfbench.maintenance
+```
 
 ---
 
@@ -68,7 +75,7 @@ D:\PandapowerPF\
 │  ├─ solver_adapter.py   求解器适配、三级策略、密钥与证书校验
 │  ├─ certificates.py     证书/KKT 残差辅助接口
 │  ├─ maintenance_inputs.py 检修排班输入校验接口
-│  ├─ logging_utils.py    统一日志配置（控制台 + output/logs）
+│  ├─ logging_utils.py    统一日志配置（文本/JSONL 与集中检索）
 │  └─ cli.py              命令行入口
 ├─ ui\app.py              Streamlit 主界面
 ├─ ui\parsers.py          界面文本解析辅助函数
@@ -281,4 +288,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.8.0 · 2026-12-25
+版本 5.9.0 · 2026-12-25

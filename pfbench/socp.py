@@ -451,7 +451,8 @@ def solve_meshed_sdp(net, profiles: pd.DataFrame, step_hours: int = 1,
     try:
         prob.solve(solver=_solvers.get(prefer_, cp.CLARABEL), verbose=False)
     except Exception as exc_pref:  # noqa: BLE001
-        _LOGGER.warning("SDP 首选求解器 %s 失败：%s", prefer_, exc_pref)
+        _LOGGER.warning("SDP 首选求解器 %s 失败：%s", prefer_, exc_pref,
+                        extra={"event": "solver_fallback", "prefer": prefer_})
         if not pol_.get("allow_fallback", True):
             _LOGGER.error("SDP 求解失败且策略禁止降级")
             return {"ok": False, "message": "SDP 求解失败（策略禁止降级）。"}
@@ -459,7 +460,8 @@ def solve_meshed_sdp(net, profiles: pd.DataFrame, step_hours: int = 1,
             prob.solve(solver=_solvers.get(fallback_, cp.SCS), verbose=False,
                        eps=1e-5, max_iters=20000)
             used = fallback_
-            _LOGGER.warning("SDP 已回退求解器：%s -> %s", prefer_, fallback_)
+            _LOGGER.warning("SDP 已回退求解器：%s -> %s", prefer_, fallback_,
+                            extra={"event": "solver_fallback", "prefer": prefer_, "fallback": fallback_})
         except Exception as exc2:  # noqa: BLE001
             _LOGGER.exception("SDP 求解失败：%s", exc2)
             return {"ok": False, "message": f"SDP 求解失败：{exc2}"}
@@ -1031,7 +1033,8 @@ def solve_min_peak_socp(net, profile: pd.DataFrame, step_hours: int = 1,
         _LOGGER.warning("最小峰值 SOCP 首选求解器失败：%s", exc_pref)
         try:
             prob.solve(solver=cp.SCS, verbose=False, eps=1e-5, max_iters=20000)
-            _LOGGER.warning("最小峰值 SOCP 已回退 SCS")
+            _LOGGER.warning("最小峰值 SOCP 已回退 SCS",
+                            extra={"event": "solver_fallback", "fallback": "SCS"})
         except Exception as exc:
             _LOGGER.exception("最小峰值 SOCP 失败：%s", exc)
             return {"ok": False, "message": f"最小峰值 SOCP 失败：{exc}"}

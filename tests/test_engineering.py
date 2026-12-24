@@ -10,7 +10,7 @@ BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
 sys.path.insert(0, BASE)
 from pfbench.core import Project, ProjectLoadError, ProjectSaveError, WORKSPACE
 from pfbench import certificates, engine, maintenance, solver_adapter
-from pfbench.logging_utils import get_logger, setup_logging
+from pfbench.logging_utils import get_logger, log_event, search_logs, setup_logging
 from ui import parsers
 
 
@@ -74,6 +74,45 @@ class EngineeringTest(unittest.TestCase):
             self.assertFalse(r.get("ok"))
             self.assertIn("输入无效", r.get("message", ""))
 
+    def test_maintenance_advanced_validation(self):
+        cases = [
+            (maintenance.plan_maintenance_ops_slots, dict(
+                windows=[(10, 14)], crews=["班组A", "班组B"], handover_joint=True,
+                handover_slots=1, handover_helper_count=2), "超过可用协助数"),
+            (maintenance.plan_maintenance_ops_slots, dict(
+                windows=[(10, 14)], crews=["班组A", "班组B"],
+                crew_shifts={"班组A": [(12, 8)]}), "开始时间必须早于结束时间"),
+            (maintenance.plan_maintenance_ops_slots, dict(
+                windows=[(10, 14)], crews=["班组A", "班组B"], days=1,
+                crew_vacation_days={"班组A": [2]}), "超出排班天数"),
+            (maintenance.plan_maintenance_ops_slots, dict(
+                windows=[(10, 14)], crews=["班组A", "班组B"],
+                headcount={"班组A": 0}), "人数上限必须为正整数"),
+            (maintenance.plan_maintenance_ops_multi, dict(
+                windows=[(9, 11)], crew_hours={"班组A": 0}), "工时上限必须大于 0"),
+        ]
+        for fn, kw, msg in cases:
+            with self.subTest(fn=fn.__name__, msg=msg):
+                with self.assertLogs("pfbench.maintenance", level="WARNING"):
+                    r = fn(**kw)
+                self.assertFalse(r.get("ok"))
+                self.assertIn(msg, r.get("message", ""))
+        inds = [{"name": "张三", "crew": "班组A", "skills": {"高压": 2}},
+                {"name": "李四", "crew": "班组B", "skills": {"低压": 2}}]
+        with self.subTest(case="individual_helper_limit"):
+            with self.assertLogs("pfbench.maintenance", level="WARNING"):
+                r = maintenance.plan_maintenance_ops_individuals(
+                    [(10, 14)], inds, handover_joint=True, handover_slots=1,
+                    handover_helper_count=2)
+            self.assertFalse(r.get("ok"))
+            self.assertIn("超过可用协助数", r.get("message", ""))
+        with self.subTest(case="individual_bad_shift"):
+            with self.assertLogs("pfbench.maintenance", level="WARNING"):
+                r = maintenance.plan_maintenance_ops_individuals(
+                    [(10, 14)], inds, individual_shifts={"张三": [(12, 8)]})
+            self.assertFalse(r.get("ok"))
+            self.assertIn("开始时间必须早于结束时间", r.get("message", ""))
+
     def test_maintenance_input_validation(self):
         with self.assertLogs("pfbench.maintenance", level="WARNING"):
             r = maintenance.plan_maintenance_ops([(5, 5)])
@@ -108,6 +147,29 @@ class EngineeringTest(unittest.TestCase):
         rules = parsers._parse_skill_reqs("默认=高压:1;边界:12=高压:2")
         self.assertIsInstance(rules, dict)
         self.assertIn("边界:12", rules)
+
+    def test_structured_logging_search(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            text_path = Path(tmp) / "logs" / "pfbench.log"
+            jsonl_path = Path(tmp) / "logs" / "pfbench.jsonl"
+            try:
+                logger = setup_logging(level="INFO", log_file=str(text_path),
+                                       structured_log_file=str(jsonl_path), force=True)
+                log_event("test", "INFO", "unit_event", "structured-log-test",
+                          component="engineering", value=3)
+                for h in logger.handlers:
+                    h.flush()
+                rows = search_logs(event="unit_event", path=str(jsonl_path))
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["event"], "unit_event")
+                self.assertEqual(rows[0]["component"], "engineering")
+                self.assertEqual(rows[0]["value"], 3)
+                found = search_logs(query="structured-log-test", level="INFO",
+                                    logger="pfbench.test", path=str(jsonl_path))
+                self.assertEqual(len(found), 1)
+                self.assertEqual(search_logs(level="ERROR", path=str(jsonl_path)), [])
+            finally:
+                setup_logging(log_file=None, structured_log_file=None, force=True)
 
     def test_logging_writes_file(self):
         with tempfile.TemporaryDirectory() as tmp:
