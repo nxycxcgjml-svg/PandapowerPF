@@ -26,7 +26,7 @@ cd D:\PandapowerPF
 .\.venv\Scripts\python.exe -m pfbench.cli demo --template "IEEE 9 节点"
 ```
 
-运行自动化回归测试（覆盖潮流/短路/时序/N-1/保护、SOCP/SDP/MISOCP、检修/AVC、界面流程与策略迁移）：
+运行自动化回归测试（覆盖潮流/短路/时序/N-1/保护、SOCP/SDP/MISOCP、检修/AVC、界面流程、策略迁移与工程化接口/校验/日志）：
 
 ```powershell
 .\.venv\Scripts\python.exe ci_tests.py                 # 全量
@@ -80,7 +80,7 @@ D:\PandapowerPF\
 ├─ requirements.txt       运行时依赖清单（pip freeze）
 ├─ requirements-ci.txt    CI 依赖清单
 ├─ constraints-ci.txt     CI 依赖版本约束
-├─ tests\                 策略、核心数值、优化与界面回归测试
+├─ tests\                 策略、核心数值、优化、界面与工程化回归测试
 ├─ ci_tests.py            全量回归测试入口
 ├─ ci_policy_regression.py 策略专项回归入口
 └─ .github\workflows\regression.yml  GitHub Actions 自动回归

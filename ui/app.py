@@ -722,10 +722,18 @@ with tabs[7]:
         other_name = c2.selectbox("B 工程", [q.name for q in others] if others else ["（无其他工程）"])
         case_b_idx = 0
         if others:
-            proj_b = Project.load(WORKSPACE / other_name)
-            case_b_names = [x.get("name", f"算例{i+1}") for i, x in enumerate(proj_b.cases)]
-            cb_name = c3.selectbox("B 算例", case_b_names)
-            case_b_idx = case_b_names.index(cb_name)
+            try:
+                proj_b = Project.load(WORKSPACE / other_name)
+            except ProjectLoadError as exc:
+                st.warning(str(exc))
+                _LOGGER.warning("界面打开对比工程失败：%s", exc)
+                proj_b = None
+            if proj_b is not None:
+                case_b_names = [x.get("name", f"算例{i+1}") for i, x in enumerate(proj_b.cases)]
+                cb_name = c3.selectbox("B 算例", case_b_names)
+                case_b_idx = case_b_names.index(cb_name)
+            else:
+                cb_name = ""
         else:
             proj_b = None
             cb_name = ""
