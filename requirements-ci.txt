@@ -1,0 +1,7 @@
+numpy
+pandas
+scipy
+cvxpy
+cryptography
+pandapower
+streamlit

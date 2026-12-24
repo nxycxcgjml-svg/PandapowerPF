@@ -1,0 +1,23 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Local runtime environments
+.venv/
+Python/
+
+# Generated / local-only data and secrets
+output/
+policy_history/
+solver_policy.json
+policy_key.json
+policy_env.json
+install.log
+*.log
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,267 @@
+# ⚡ 电力系统仿真工作台（PFBench）
+
+一套**独立、免费、可脚本化**的电力系统仿真平台，使用 [pandapower](https://www.pandapower.org/) 作为计算内核，
+界面与工作流参考 DIgSILENT PowerFactory 的常用操作（工程 / 电网 / 算例 / 建模 / 计算 / 结果 / 单线图 / 报告）。
+
+- 运行环境：Windows x64，Python 3.12（已随平台安装在 `.\Python`）
+- 计算内核：pandapower 3.5.6（BSD-3 许可）
+- 界面：Streamlit 本地网页，中文
+- 完全离线运行，不依赖任何商业软件或其许可
+
+---
+
+## 一、快速开始
+
+1. 双击 **`启动平台.bat`**（或 `start.bat`）；
+2. 浏览器打开 <http://127.0.0.1:8501>；
+3. 左侧「新建工程」→ 选择模板（推荐 **IEEE 9 节点**）→ 创建；
+4. 在「计算」页运行，在「结果」「单线图」「报告」页查看；
+5. 在「高级分析」页做时序、N-1、保护配合、方案对比。
+
+命令行方式：
+
+```powershell
+cd D:\PandapowerPF
+.\.venv\Scripts\python.exe -m pfbench.cli info
+.\.venv\Scripts\python.exe -m pfbench.cli demo --template "IEEE 9 节点"
+```
+
+---
+
+## 二、目录结构
+
+```
+D:\PandapowerPF\
+├─ Python\                自带 Python 3.12.10 解释器
+├─ .venv\                 虚拟环境（pandapower / streamlit / openpyxl / lxml …）
+├─ pfbench\               平台核心包
+│  ├─ core.py             工程、电网、算例数据层；表格 ⇄ pandapower 网络
+│  ├─ engine.py           潮流 / 短路 / 最优潮流；结果与越限
+│  ├─ timeseries.py       8760h 时序仿真（负荷/光伏/风电曲线）
+│  ├─ n1.py               N-1 静态安全扫描
+│  ├─ protection.py       过流保护配合校核（IEC 60255）
+│  ├─ compare.py          两次计算/两个工程的差异对比
+│  ├─ geo.py              地理接线图、坐标导入、GeoJSON 导出
+│  ├─ io_formats.py       CSV 工程包、pandapower JSON、CGMES 导入
+│  ├─ report.py           Excel、HTML 报告导出
+│  ├─ diagram.py          单线图绘制（电压着色、中文标注）
+│  ├─ templates.py        标准算例模板（IEEE 5/9/14/30/39/57/118）
+│  ├─ labels.py           中文标签与元件表结构
+│  ├─ network.py          网络可行性：储能注入裕度与调度校核
+│  ├─ renewable.py        新能源统计与出力/电量指标
+│  ├─ maintenance.py      检修排程、操作票与班组/人员分配
+│  ├─ optimize.py         储能优化调度（LP/滚动/随机/MPC）与策略对比
+│  ├─ avc.py              多场站无功电压协调（灵敏度+最小二乘）
+│  ├─ socp.py             SOCP/SDP/MISOCP 优化、误差界与各类证书
+│  ├─ solver_adapter.py   求解器适配、三级策略、密钥与证书校验
+│  └─ cli.py              命令行入口
+├─ ui\app.py              Streamlit 主界面
+├─ workspace\             工程库（每个工程一个文件夹：project.json + net.json）
+├─ output\                导出的报告、图片、CSV/GeoJSON
+├─ examples\脚本示例.py    Python 脚本接口示例
+├─ start.bat / start.ps1  启动界面
+├─ setup.ps1              重建虚拟环境
+├─ requirements.txt       运行时依赖清单（pip freeze）
+├─ requirements-ci.txt    CI 依赖清单
+├─ constraints-ci.txt     CI 依赖版本约束
+├─ tests\                 策略回归测试
+├─ ci_policy_regression.py CI 测试入口
+└─ .github\workflows\policy-regression.yml  GitHub Actions 自动回归
+```
+
+---
+
+## 三、基础功能
+
+### 1. 建模
+母线、线路、变压器、负荷、发电机、新能源、**储能**、外部电网（含短路容量、R/X）、并联补偿、开关。
+表格可直接编辑、增删行；点「应用修改并重建电网」后写入工程并保存。
+
+### 2. 储能与逆变器无功控制
+- **储能**：功率、容量（MVA）、电量（MWh）、初始 SOC、**充/放电效率**；单线图以紫色 `ESS` 方块显示；
+- **时序调度**：低负荷充电、高负荷放电，按功率/电量/SOC/效率约束，输出充放电量、损耗与 SOC 曲线；
+- **无功控制**（新能源场站）：定无功、定功率因数、**Q(U) 下垂**（参考电压、下垂系数、无功上下限、
+  **电压死区**、**无功爬坡**）；
+- Q(U) 在潮流、N-1、对比与时序中逐时段迭代生效，时序中受爬坡速率约束；
+- 报告新增「储能结果」「储能统计」工作表/章节。
+
+### 3. 计算
+- **潮流**：牛顿-拉夫逊（nr）、前推回代（bfsw）、高斯-赛德尔（gs）、快速解耦（fdbx）；
+- **短路**：IEC 60909，三相/两相/单相，最大/最小，可选冲击电流 ip、热稳定 ith；
+- **最优潮流**：发电成本最小。
+
+### 4. 结果与报告
+母线电压/相角、支路负载率、电流、损耗；电压越限/过载清单；
+单线图（电压红绿着色）；Excel（多工作表）与 HTML（内嵌单线图）报告。
+
+---
+
+## 四、高级分析（本次新增）
+
+### 1. 时序仿真（8760h）
+- 生成典型年曲线：日双峰负荷、周末降低、光伏正弦、风电平滑随机；
+- 可选 24h / 168h / 8760h，步长 1/2/4/6 h（全年逐时约 5 分钟，建议步长 4~6）；
+- 输出：总用电量、总网损、网损率、电压包络、负载率持续曲线、越限时段数；
+- 光伏/风电按 `sgen` 的 `type` 或名称识别，其余新能源按负荷系数缩放。
+
+### 2. N-1 扫描
+逐个停运线路/变压器（可选发电机、可选**新能源脱网**），记录是否收敛、最低电压、越限母线数、
+最大负载率、过载支路数；新能源脱网还会记录**损失出力(MW)**，按严重度排序并导出 CSV。
+
+### 3. 保护配合
+- IEC 60255 反时限（SI/VI/EI/LTI）；
+- 定值 `Is = 倍数 × 额定载流`，短路电流取自三相短路支路结果；
+- 按距电源层级自动分级 TMS（靠近电源延时更长），校核上下级时间级差；
+- 输出线路整定表与配合校核表，标出不满足项。
+
+> 说明：这是**过流保护整定的简化校核**，不含方向元件、距离保护、重合闸与 CT 饱和等因素。
+
+### 4. 新能源统计
+- 单时刻（潮流）：场站数、光伏/风电装机、出力、无功、瞬时渗透率；
+- 时序（8760h/168h/24h）：理论发电量、实际发电量、利用小时、弃电、电量渗透率；
+- 自动写入 Excel/HTML 报告的「新能源统计」「新能源时序统计」工作表/章节。
+
+### 5. 优化调度与经济性
+- 储能线性规划调度（HiGHS）：电价套利、削峰或**多目标**（套利 + 削峰权重 + 循环寿命惩罚），
+  约束 SOC/功率/效率，可选上网功率上限；
+- **滚动优化**：每 6 小时用未来 24 小时重新优化，只执行前 6 小时，贴近日前滚动调度；
+- **预测误差场景**：AR(1) 乘性扰动生成 N 个负荷/光伏/风电场景，鲁棒模式按最坏场景约束峰值；
+- **场景 MPC**：每个滚动窗口用 N 个场景做鲁棒决策，只执行前 step 小时，并给出最坏/平均峰值评估；
+- **风险度量**：MPC 可选最坏场景、**CVaR（β 可调）**、**机会约束（ε 可调）**；
+- **两阶段随机优化（多储能）**：第一阶段各储能充放电计划 + 各场景第二阶段再调度（recourse），
+  **购/售电价分段**（上网电价可设），可选**网络裕度约束**（逐时段二分搜索储能注入上限）或
+  **直流潮流联合约束**（PTDF 灵敏度，含变压器变比、逐场景基态潮流，多母线多储能、支路潮流限值）
+  或**交流可行性割**（逐时段 AC 潮流校核 + 有限差分电压/负载率割，迭代重解），
+  并新增**逐时段 AC-OPF 参考解**、**跨时段 AC-OPF（SOC 耦合）**、**滚动 SOC-OPF**，
+  以及**多时段 DistFlow SOCP 松弛**（辐射网）与**环网 SDP 松弛**（W=VV^H Hermitian PSD，含储能 SOC、
+  末端 SOC、支路热稳/电压约束、并联补偿、**变压器双侧变比/相移与线路充电电容**，
+  cvxpy（CLARABEL，失败时回退 SCS）），
+  支持**多场景 SOCP 机会约束**（逐场景购电上限 + ε 满足比例）、**MISOCP 机会约束**
+  （0-1 场景选择主问题 + SOCP 子问题 + 割平面）、**共享第一阶段储能的联合 SOCP/MISOCP**，
+  与**AC 潮流校核**（含 AC 成本、**SDP 对偶下界**、**对偶证书**与严格间隙），MISOCP 主问题用**最小峰值 SOCP**
+  评估场景严重度，并支持**峰值灵敏度割**（储能容量比例 + 有限差分斜率）与**多点分段线性峰值割**
+  （SOS2 分段 + 割平面池 + **功率+能量容量同时缩放、对偶分量区间界 + Lipschitz 界（取切线/Lipschitz 较小值）+ 1/4、1/2、3/4 多点细探分割的自适应误差上界 + 对偶可行性证书（非负/互补松弛/求解间隙（CLARABEL 由 KKT 相对间隙补齐）/SOC 对偶锥/锥残差/统一 KKT 残差与 full_kkt 摘要（原始/对偶残差、对偶间隙、锥残差；SDP 同步；MISOCP 主问题连续松弛 KKT（平稳性 + 原始残差 + 锥残差）+ 积分间隙（机会约束/共享储能/峰值割/PWL/自适应均支持））/对偶不可行标记）+ 一致性校验/数值余量/预算证书** + 全局误差预算 + **网络指纹持久化割池/版本迁移**），输出期望成本、CVaR、购售电量；
+- **机会约束 MILP**：0-1 变量 + big-M，严格限制违约场景数 ≤ ε·S；支持 **k-means 场景削减**（K 可调），
+  削减后按簇权重形成**加权机会约束**并给出**有效样本数 ESS**；支持按 **ESS + 均值偏差目标**
+自动确定 K，并输出削减前沿（K-ESS-偏差-**CVaR 尾部偏差**）；支持**尾部场景保留削减**（最差 (1-β) 场景原样保留，其余聚类）、
+  **尾部权重校准**（对齐全场景 CVaR）及**CVaR 校准与加权重聚类联合迭代**；
+- **Pareto 前沿**：削峰权重扫描 + **ε-约束扫描**，自动识别拐点并给出推荐峰值上限；
+- 与"无储能""阈值策略"同口径对比电费，输出调度曲线、SOC 与节省金额；
+- 经济性台账：投资（元/kWh、元/kW）、运维费率、寿命，计算年收益、静态回收期、等效循环、LCOS。
+
+### 6. 多场站电压协调（AVC）
+- 对无功控制方式为 AVC 的场站，用灵敏度矩阵（∂V/∂Q）+ 最小二乘分配无功；
+- **联合调节**：同时纳入变压器分接头（OLTC）与并联补偿档位，离散量用"连续累积 + 取整"处理，
+  最终用连续无功微调消除档位残差；
+- 可设目标电压、正则权重、单步上限、迭代次数与分接头最大档位；
+- **电压死区**、**每步最多调档数**、**逐台分接头动作延时与次数上限**、**无功裕度公平分配**；
+- 输出各场站**无功裕度利用率**、总无功出力、分接头动作次数；
+- **分接头磨损成本**（元/次 + 二次项）与**无功考核成本**（元/Mvar），给出考核总成本；
+- **时域 AVC 仿真**：24 小时逐时段、**多轮收敛**调节，分接头按时间步延时动作，受单台次数与
+  **检修动作预算**约束，支持**日历检修周期**与**检修窗口**（窗口内禁调）、按周期结算磨损并
+  **重置动作计数**；磨损成本支持**二次型/指数型**并跨周期累计；
+- 输出各场站调整前后无功、电压范围与逐次迭代偏差。
+
+### 7. 结果对比
+选择另一个工程/算例与当前工程对比，逐母线给出电压/相角差，逐支路给出负载率差，
+并汇总网损、最低电压、最大负载率等指标差异，附差异柱状图。
+
+---
+
+## 五、地理接线图与数据交换
+
+### 1. 地理接线图
+- 自动使用母线经纬度坐标；没有坐标时生成示意布局并标注「示意坐标」；
+- 支持导入坐标 CSV（列：`母线编号, 纬度, 经度`）；
+- 光伏场站为黄色 `PV` 方块、风电场为蓝色 `W` 圆点；
+- 可导出 PNG 与 GeoJSON（母线点位 + 线路路径）。
+
+### 2. CSV 工程包
+导出为 zip：每个元件表一个 CSV + `meta.json`；可在 Excel 中批量编辑后再导入为新工程。
+
+### 3. pandapower JSON
+导出/导入 `net.json`，适合与 Python 生态交换。
+
+### 4. CGMES / CIM
+- **导入**：支持 CIM XML（可多文件），使用 pandapower 的 `from_cim`，版本参数默认 2.4.15；
+- **导出**：当前 pandapower 3.5.6 未提供 `to_cim`，界面中会明确提示，请改用 CSV/JSON。
+
+---
+
+## 六、与 PowerFactory 的概念对照
+
+| PowerFactory | 本平台 |
+|---|---|
+| Project（工程） | 工程（`workspace\<名称>\`） |
+| Grid（电网） | 工程内的 `net`（pandapower 网络） |
+| Study Case（研究案例/算例） | 算例（一个工程可建多个，含各自计算设置） |
+| Load Flow / Short-Circuit / OPF | 潮流 / 短路 / 最优潮流 |
+| Time Series Simulation | 时序仿真 |
+| Contingency Analysis（N-1） | N-1 扫描 |
+| Protection Coordination | 保护配合 |
+| Single Line Diagram | 单线图 |
+| Geographical Diagram | 地理接线图 |
+| Report | Excel / HTML 报告 |
+| DPL / Python 脚本 | Python API |
+
+---
+
+## 七、Python 脚本接口
+
+```python
+import sys
+sys.path.insert(0, r"D:\PandapowerPF")
+
+from pfbench.core import Project, build_net
+from pfbench import engine, timeseries, n1, protection, compare, geo, report
+
+p = Project.load(r"D:\PandapowerPF\workspace\示例工程 - IEEE 9 节点")
+tables = p.tables()
+tables["load"].loc[0, "p_mw"] *= 1.1
+p.net = build_net(tables, p.name)
+
+engine.run_calculation(p.net, {**p.case, "calc": "loadflow"})
+prof = timeseries.synthetic_profiles(168)
+ts = timeseries.run_timeseries(p.net, prof, p.case, step_hours=4)
+print(ts["stats"])
+
+print(n1.n1_scan(p.net, p.case)["table"].head())
+print(protection.check_coordination(p.net, p.case)["pairs"].head())
+geo.render(p.net, "geo.png", "地理接线图")
+```
+
+完整示例见 `examples\脚本示例.py`。
+
+---
+
+## 八、常见问题
+
+**Q：双击后窗口一闪而过？**
+右键 `start.bat` → 编辑，保留最后的 `if errorlevel 1 pause`；或在 PowerShell 中运行 `.\start.ps1` 看报错。
+
+**Q：端口 8501 被占用？**
+修改 `start.ps1` 中的 `--server.port 8501` 为其他端口。
+
+**Q：控制台出现 `numba cannot be imported`？**
+pandapower 的性能提示，不影响结果；如需加速可安装兼容版本的 numba。
+
+**Q：全年时序太慢？**
+把步长改为 4 或 6 小时（电量按步长折算），或在脚本中用更大步长批量计算。
+
+**Q：结果与 PowerFactory 有差异？**
+模型细节（分接头、负荷特性、短路修正系数）不完全一致。本平台定位为学习、教学与快速验证，
+不作为正式工程出版级计算依据。
+
+**Q：CGMES 为什么不能导出？**
+当前计算内核版本只提供导入接口，界面已给出提示；可用 CSV 工程包或 pandapower JSON 交换。
+
+---
+
+## 九、许可与致谢
+
+- pandapower：BSD-3-Clause；Streamlit：Apache-2.0；openpyxl：MIT；Matplotlib：PSF/BSD 兼容；lxml：BSD。
+- 本平台自身的组织与界面代码可自由用于学习、教学与研究。
+
+---
+
+版本 5.5.0 · 2026-12-24

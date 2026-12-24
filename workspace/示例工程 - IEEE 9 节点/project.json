@@ -1,0 +1,25 @@
+{
+  "name": "示例工程 - IEEE 9 节点",
+  "created": "2026-12-07 23:17:30",
+  "description": "",
+  "cases": [
+    {
+      "name": "默认算例",
+      "calc": "loadflow",
+      "algorithm": "nr",
+      "calculate_voltage_angles": true,
+      "tolerance_mva": 1e-08,
+      "max_iteration": 30,
+      "init": "auto",
+      "trafo_model": "t",
+      "sc_fault": "3ph",
+      "sc_case": "max",
+      "sc_ip": false,
+      "sc_ith": false,
+      "min_vm_pu": 0.95,
+      "max_vm_pu": 1.05,
+      "max_loading_percent": 100.0
+    }
+  ],
+  "active_case": 0
+}
