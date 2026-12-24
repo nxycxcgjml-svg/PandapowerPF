@@ -8,7 +8,8 @@ from pathlib import Path
 
 from . import APP_NAME, __version__
 from . import diagram, engine, report, templates
-from .core import WORKSPACE, Project, list_projects, safe_name
+from .core import WORKSPACE, Project, ProjectLoadError, list_projects, safe_name
+from .logging_utils import get_logger, setup_logging
 
 OUTPUT = Path(__file__).resolve().parents[1] / "output"
 
@@ -84,6 +85,8 @@ def cmd_info(args):
 
 
 def main(argv=None):
+    setup_logging()
+    _log = get_logger("cli")
     ap = argparse.ArgumentParser(prog="pfbench", description=f"{APP_NAME} 命令行")
     sub = ap.add_subparsers(dest="cmd")
 
@@ -106,7 +109,16 @@ def main(argv=None):
     if not getattr(args, "func", None):
         ap.print_help()
         return 0
-    return args.func(args)
+    try:
+        return args.func(args)
+    except ProjectLoadError as exc:
+        _log.warning("命令行打开工程失败：%s", exc)
+        print(f"错误：{exc}")
+        return 1
+    except Exception as exc:  # noqa: BLE001
+        _log.exception("命令行执行失败")
+        print(f"错误：{exc}")
+        return 1
 
 
 if __name__ == "__main__":

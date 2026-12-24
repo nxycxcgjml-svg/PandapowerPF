@@ -2,6 +2,7 @@
 """计算引擎：潮流、短路、最优潮流与结果整理。"""
 from __future__ import annotations
 
+import logging
 import math
 import time
 import traceback
@@ -13,6 +14,8 @@ from pandapower.shortcircuit import calc_sc
 
 from .labels import CALC_LABELS
 from .core import ensure_sc_params
+
+_LOGGER = logging.getLogger("pfbench.engine")
 
 
 def _runpp(net, case: dict, init: str = "auto"):
@@ -119,6 +122,7 @@ def run_calculation(net, case: dict) -> dict:
         ok = False
         msg = f"{type(exc).__name__}: {exc}"
         detail = traceback.format_exc()
+        _LOGGER.error("计算失败 calc=%s: %s", calc, msg)
     seconds = time.perf_counter() - t0
     return {
         "ok": ok, "calc": calc, "calc_label": CALC_LABELS.get(calc, calc),

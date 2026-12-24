@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import time
 from dataclasses import dataclass, field
@@ -12,6 +13,12 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+
+_LOGGER = logging.getLogger("pfbench.core")
+
+
+class ProjectLoadError(RuntimeError):
+    """工程文件无法读取或格式损坏。"""
 import pandapower as pp
 
 from .labels import SCHEMAS, ELEMENT_LABELS
@@ -441,12 +448,16 @@ class Project:
     @classmethod
     def load(cls, path: Path) -> "Project":
         path = Path(path)
-        meta = json.loads((path / "project.json").read_text(encoding="utf-8"))
-        net = pp.from_json(str(path / "net.json"))
-        ensure_sc_params(net)
-        return cls(name=meta.get("name", path.name), net=net, cases=meta.get("cases") or [dict(DEFAULT_CASE)],
-                   active_case=int(meta.get("active_case", 0)), path=path,
-                   created=meta.get("created", ""), description=meta.get("description", ""))
+        try:
+            meta = json.loads((path / "project.json").read_text(encoding="utf-8"))
+            net = pp.from_json(str(path / "net.json"))
+            ensure_sc_params(net)
+            return cls(name=meta.get("name", path.name), net=net, cases=meta.get("cases") or [dict(DEFAULT_CASE)],
+                       active_case=int(meta.get("active_case", 0)), path=path,
+                       created=meta.get("created", ""), description=meta.get("description", ""))
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.exception("打开工程失败：%s", path)
+            raise ProjectLoadError(f"打开工程失败（{path.name}）：{exc}") from exc
 
     @classmethod
     def create(cls, name: str, net=None, path: Path | None = None) -> "Project":

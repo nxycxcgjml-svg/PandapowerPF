@@ -2,7 +2,11 @@
 """求解器适配层：原始对偶向量提取与自动降级（CLARABEL/SCS）。"""
 from __future__ import annotations
 
+import logging
+
 import numpy as np
+
+_LOGGER = logging.getLogger("pfbench.solver_adapter")
 
 try:
     import cvxpy as cp
@@ -233,7 +237,8 @@ def _passphrase() -> str:
     try:
         epath_ = _env_store_path()
         if os.path.exists(epath_):
-            cfg = json.load(open(epath_, "r", encoding="utf-8"))
+            with open(epath_, "r", encoding="utf-8") as _fh:
+                cfg = json.load(_fh)
             if cfg.get("PF_POLICY_PASSPHRASE"):
                 return str(cfg["PF_POLICY_PASSPHRASE"])
             if cfg.get("PF_POLICY_PASSPHRASE_DPAPI"):
@@ -308,21 +313,23 @@ def rotate_policy_key_passphrase(new_passphrase: str | None = None,
     newp = str(new_passphrase) if new_passphrase else secrets.token_hex(12)
     POLICY_PASSPHRASE = newp
     _save_policy_keys(passphrase=newp)
+    _LOGGER.info("已轮换密钥库口令并重新加密保存")
     saved_env = False
     env_protected = False
     if persist_env:
         try:
             import base64
             blob = _dpapi_protect(newp.encode("utf-8"))
-            json.dump({"PF_POLICY_PASSPHRASE_DPAPI": base64.b64encode(blob).decode("ascii"),
-                       "protected": True, "method": "dpapi-user"},
-                      open(_env_store_path(), "w", encoding="utf-8"), ensure_ascii=False)
+            with open(_env_store_path(), "w", encoding="utf-8") as _fh:
+                json.dump({"PF_POLICY_PASSPHRASE_DPAPI": base64.b64encode(blob).decode("ascii"),
+                           "protected": True, "method": "dpapi-user"},
+                          _fh, ensure_ascii=False)
             saved_env = True
             env_protected = True
         except Exception:
             try:
-                json.dump({"PF_POLICY_PASSPHRASE": newp},
-                          open(_env_store_path(), "w", encoding="utf-8"), ensure_ascii=False)
+                with open(_env_store_path(), "w", encoding="utf-8") as _fh:
+                    json.dump({"PF_POLICY_PASSPHRASE": newp}, _fh, ensure_ascii=False)
                 saved_env = True
             except Exception:
                 saved_env = False
@@ -338,7 +345,8 @@ def _load_policy_keys():
         import json, os
         kpath_ = _key_store_path()
         if os.path.exists(kpath_):
-            data = json.load(open(kpath_, "r", encoding="utf-8"))
+            with open(kpath_, "r", encoding="utf-8") as _fh:
+                data = json.load(_fh)
             obj = None
             if isinstance(data, dict) and data.get("encrypted"):
                 try:
@@ -369,8 +377,8 @@ def _save_policy_keys(passphrase: str | None = None):
         import json
         obj = {"current": _key_id_for(POLICY_HMAC_KEY), "keys": _POLICY_KEYS}
         blob = _encrypt_store(obj, passphrase=passphrase)
-        json.dump({"encrypted": True, "blob": blob},
-                  open(_key_store_path(), "w", encoding="utf-8"), ensure_ascii=False)
+        with open(_key_store_path(), "w", encoding="utf-8") as _fh:
+            json.dump({"encrypted": True, "blob": blob}, _fh, ensure_ascii=False)
     except Exception:
         pass
 
@@ -396,6 +404,7 @@ def rotate_policy_key(new_key: str | None = None) -> dict:
     POLICY_HMAC_KEY = new_key
     _POLICY_KEYS[_key_id_for(new_key)] = new_key
     _save_policy_keys()
+    _LOGGER.info("已轮换策略签名密钥：%s -> %s", old_id, _key_id_for(new_key))
     return {"key_id": _key_id_for(new_key), "previous_key_id": old_id}
 
 
@@ -534,14 +543,18 @@ def load_solver_policy(force: bool = False) -> dict:
                 _LOAD_INFO["signature_ok"] = sig_ok
                 if not sig_ok:
                     _LOAD_INFO["warnings"].append("策略文件签名字段校验失败")
+                    _LOGGER.warning("策略文件签名字段校验失败：%s", _POLICY_PATH)
                     if MIGRATION_POLICY.get("signature_failure") == "reject":
                         _LOAD_INFO["warnings"].append("按签名失败策略拒绝加载，使用默认值")
+                        _LOGGER.warning("按签名失败策略拒绝加载，使用默认值")
                         _POLICY_LOADED = True
                         return _merge_policy(_default_policy(), SOLVER_POLICY)
             if not ok:
                 _LOAD_INFO["warnings"].append("策略文件校验和不匹配")
+                _LOGGER.warning("策略文件校验和不匹配：%s", _POLICY_PATH)
                 if MIGRATION_POLICY.get("checksum_mismatch") == "reject":
                     _LOAD_INFO["warnings"].append("按策略拒绝加载，使用默认值")
+                    _LOGGER.warning("按校验和策略拒绝加载，使用默认值")
                     _POLICY_LOADED = True
                     return _merge_policy(_default_policy(), SOLVER_POLICY)
         # 未知未来版本
@@ -549,6 +562,7 @@ def load_solver_policy(force: bool = False) -> dict:
             mode_ = MIGRATION_POLICY.get("unknown", "best_effort")
             _LOAD_INFO["warnings"].append(
                 f"未知 schema {schema}（当前 {POLICY_SCHEMA_VERSION}），策略={mode_}")
+            _LOGGER.warning("未知策略 schema %s，策略=%s", schema, mode_)
             if mode_ in ("reject", "defaults"):
                 _POLICY_LOADED = True
                 return _merge_policy(_default_policy(), SOLVER_POLICY)
@@ -568,6 +582,7 @@ def load_solver_policy(force: bool = False) -> dict:
         CASE_POLICIES.clear(); CASE_POLICIES.update(data.get("cases", {}) or {})
     except Exception as exc:  # noqa: BLE001
         _LOAD_INFO["warnings"].append(str(exc)[:120])
+        _LOGGER.warning("加载策略失败：%s", exc)
     try:
         _LOAD_INFO["migration_chain"] = list(chain_prev) + list(_LOAD_INFO["migrations"])
         _MIGRATION_CHAIN.clear(); _MIGRATION_CHAIN.extend(_LOAD_INFO["migration_chain"])
@@ -746,8 +761,14 @@ def import_solver_policy(path: str, replace: bool | None = None,
     global _POLICY_LOADED
     import json
     mode = mode or ("replace" if (replace is None or replace) else "merge")
-    with open(path, "r", encoding="utf-8") as fh:
-        data = json.load(fh)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.warning("导入策略失败：%s", exc)
+        out = get_effective_policy()
+        out["_import"] = {"mode": mode, "ok": False, "error": str(exc)[:200]}
+        return out
     if not isinstance(data, dict):
         return get_effective_policy()
     incoming_global = data.get("global", data if "prefer" in data else {})
@@ -842,7 +863,8 @@ def _pure_migrate(data: dict):
 def replay_migration_file(path: str) -> dict:
     import json
     try:
-        data = json.load(open(path, "r", encoding="utf-8"))
+        with open(path, "r", encoding="utf-8") as _fh:
+            data = json.load(_fh)
         d, sf, chain = _pure_migrate(data)
         return {"file": path, "schema_from": sf, "schema_to": d.get("schema"),
                 "chain": chain, "ok": d.get("schema") == POLICY_SCHEMA_VERSION}
@@ -877,7 +899,8 @@ def snapshot_policy_history(history_dir: str | None = None) -> str:
            "signature_alg": "HMAC-SHA256", "key_id": _policy_key_id(),
            "signature": _policy_hmac(POLICY_SCHEMA_VERSION, chk)}
     path = os.path.join(history_dir, name)
-    json.dump(out, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+    with open(path, "w", encoding="utf-8") as _fh:
+        json.dump(out, _fh, ensure_ascii=False)
     return path
 
 
@@ -891,8 +914,8 @@ def continuous_policy_replay(history_dir: str | None = None,
               "history_dir": history_dir, "result": res}
     try:
         os.makedirs(os.path.dirname(report_path), exist_ok=True)
-        json.dump(report, open(report_path, "w", encoding="utf-8"),
-                  ensure_ascii=False, indent=1)
+        with open(report_path, "w", encoding="utf-8") as _fh:
+            json.dump(report, _fh, ensure_ascii=False, indent=1)
     except Exception:
         pass
     report["report_path"] = report_path
@@ -903,7 +926,8 @@ def verify_policy_file(path: str) -> dict:
     import hashlib, hmac, json
     out = {"file": path, "ok": False}
     try:
-        data = json.load(open(path, "r", encoding="utf-8"))
+        with open(path, "r", encoding="utf-8") as _fh:
+            data = json.load(_fh)
         _load_policy_keys()
         schema = data.get("schema")
         payload = {"global": data.get("global", {}),

@@ -2,7 +2,14 @@
 """检修排程：操作票（停电-检修-送电）与班组分配。"""
 from __future__ import annotations
 
+import logging
+
 import pandas as pd
+
+from .maintenance_inputs import (MaintenanceInputError, normalize_crews,
+                                 normalize_individuals, normalize_windows)
+
+_LOGGER = logging.getLogger("pfbench.maintenance")
 
 
 def plan_maintenance(windows, crews: list | None = None, switching_steps: int = 1,
@@ -60,7 +67,12 @@ def plan_maintenance_milp(windows, crews: list | None = None, switching_steps: i
     """检修排程 MILP：任务分配 0-1 变量 + 重叠冲突约束 + 最小化最大班组工时。"""
     from scipy.optimize import milp, LinearConstraint, Bounds
     import numpy as np
-    crews = list(crews) if crews else ["班组A", "班组B"]
+    try:
+        windows = normalize_windows(windows)
+        crews = normalize_crews(crews)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("操作票排程输入无效：%s", exc)
+        return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
     for i, (a, b) in enumerate(windows or []):
         a, b = int(a), int(b)
@@ -136,12 +148,15 @@ def plan_maintenance_shift(windows, crews: list | None = None, max_shift: int = 
     """检修排程 MILP（可平移）：任务开始时间可延后 0..max_shift，含顺序约束与班组冲突。"""
     from scipy.optimize import milp, LinearConstraint, Bounds
     import numpy as np
-    crews = list(crews) if crews else ["班组A", "班组B"]
+    try:
+        windows = normalize_windows(windows)
+        crews = normalize_crews(crews)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("操作票排程输入无效：%s", exc)
+        return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
-    for i, (a, b) in enumerate(windows or []):
-        a, b = int(a), int(b)
-        if b > a:
-            tasks.append({"任务": f"M{i+1}", "原开始": a, "原结束": b, "时长": b - a})
+    for i, (a, b) in enumerate(windows):
+        tasks.append({"任务": f"M{i+1}", "原开始": a, "原结束": b, "时长": b - a})
     if not tasks:
         return {"ok": False, "message": "没有检修窗口。"}
     Tn, Cn = len(tasks), len(crews)
@@ -249,12 +264,15 @@ def plan_maintenance_ops(windows, crews: list | None = None, crew_skills: dict |
     """操作票时序 MILP：每张票含 停电/检修/送电 三道工序与先后约束。"""
     from scipy.optimize import milp, LinearConstraint, Bounds
     import numpy as np
-    crews = list(crews) if crews else ["班组A", "班组B"]
+    try:
+        windows = normalize_windows(windows)
+        crews = normalize_crews(crews)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("操作票排程输入无效：%s", exc)
+        return {"ok": False, "message": f"输入无效：{exc}"}
     tasks = []
-    for i, (a, b) in enumerate(windows or []):
-        a, b = int(a), int(b)
-        if b > a:
-            tasks.append({"任务": f"M{i+1}", "原开始": a, "原结束": b, "时长": b - a})
+    for i, (a, b) in enumerate(windows):
+        tasks.append({"任务": f"M{i+1}", "原开始": a, "原结束": b, "时长": b - a})
     if not tasks:
         return {"ok": False, "message": "没有检修窗口。"}
     Tn, Cn = len(tasks), len(crews)
@@ -325,6 +343,7 @@ def plan_maintenance_ops(windows, crews: list | None = None, crew_skills: dict |
     res = milp(c, integrality=integrality, bounds=Bounds(low, high),
                constraints=LinearConstraint(np.array(rows), np.array(lb), np.array(ub)))
     if not res.success:
+        _LOGGER.warning("操作票时序 MILP 失败：%s", res.message)
         return {"ok": False, "message": f"操作票时序 MILP 失败：{res.message}"}
     z = res.x
     ops = []
@@ -1152,11 +1171,12 @@ def plan_maintenance_ops_individuals(windows, individuals: list, crew_shifts: di
     """个人级操作票排班：人员分配、技能覆盖、个人在岗/可用性与先后约束。"""
     from scipy.optimize import milp, LinearConstraint, Bounds
     import numpy as np
-    windows = [(int(a), int(b)) for a, b in (windows or []) if int(b) > int(a)]
-    if not windows:
-        return {"ok": False, "message": "没有检修窗口。"}
-    if not individuals:
-        return {"ok": False, "message": "没有人员。"}
+    try:
+        windows = normalize_windows(windows)
+        individuals = normalize_individuals(individuals)
+    except MaintenanceInputError as exc:
+        _LOGGER.warning("个人级排班输入无效：%s", exc)
+        return {"ok": False, "message": f"输入无效：{exc}"}
     tickets = [{"任务": f"M{i+1}", "原开始": a, "结束": b, "时长": b - a} for i, (a, b) in enumerate(windows)]
     Tn = len(tickets)
     ops = []
@@ -1596,6 +1616,7 @@ def plan_maintenance_ops_individuals(windows, individuals: list, crew_shifts: di
     res = milp(c, integrality=integrality, bounds=Bounds(low, high),
                constraints=LinearConstraint(np.array(rows), np.array(lb), np.array(ub)))
     if not res.success:
+        _LOGGER.warning("个人级排班 MILP 失败：%s", res.message)
         return {"ok": False, "message": f"个人级排班 MILP 失败：{res.message}"}
     z = res.x
     rows_out = []
@@ -1735,6 +1756,7 @@ def plan_maintenance_ops_individuals_two_stage(windows, individuals: list, **kwa
         res["stats"]["增量展开次数"] = attempts
         res["stage"] = "stage2"
         return res
+    _LOGGER.warning("两阶段协助阶段2/增量展开失败，回退完整模型")
     stage3 = plan_maintenance_ops_individuals(windows, individuals, handover_joint=True, **kw)
     if stage3.get("ok"):
         stage3.setdefault("stats", {})["两阶段协助"] = "回退完整模型"

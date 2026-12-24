@@ -1,12 +1,38 @@
 # -*- coding: utf-8 -*-
-"""CI 入口：运行全部回归测试（策略、核心数值、优化、检修/AVC、界面流程）。"""
+"""CI 入口：运行全部或指定分组的回归测试。
+
+用法: python ci_tests.py [--group all|core|ui|policy|engineering]
+"""
+import argparse
 import os
 import sys
 import unittest
 
 BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
 sys.path.insert(0, BASE)
-loader = unittest.TestLoader()
-suite = loader.discover(os.path.join(BASE, "tests"), pattern="test_*.py")
-res = unittest.TextTestRunner(verbosity=2).run(suite)
-sys.exit(0 if res.wasSuccessful() else 1)
+
+GROUPS = {
+    "all": ["test_*.py"],
+    "core": ["test_core_numerical.py", "test_optimization_numerical.py",
+             "test_maintenance_avc_numerical.py"],
+    "ui": ["test_ui_flows.py"],
+    "policy": ["test_policy*.py"],
+    "engineering": ["test_engineering.py"],
+}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="PFBench regression test runner")
+    ap.add_argument("--group", choices=sorted(GROUPS), default="all")
+    args = ap.parse_args(argv)
+    loader = unittest.TestLoader()
+    suite = unittest.TestSuite()
+    tests_dir = os.path.join(BASE, "tests")
+    for pattern in GROUPS[args.group]:
+        suite.addTests(loader.discover(tests_dir, pattern=pattern))
+    res = unittest.TextTestRunner(verbosity=2).run(suite)
+    return 0 if res.wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

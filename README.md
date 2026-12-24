@@ -29,8 +29,14 @@ cd D:\PandapowerPF
 运行自动化回归测试（覆盖潮流/短路/时序/N-1/保护、SOCP/SDP/MISOCP、检修/AVC、界面流程与策略迁移）：
 
 ```powershell
-.\.venv\Scripts\python.exe ci_tests.py
+.\.venv\Scripts\python.exe ci_tests.py                 # 全量
+.\.venv\Scripts\python.exe ci_tests.py --group core    # 核心计算
+.\.venv\Scripts\python.exe ci_tests.py --group ui      # 界面流程
+.\.venv\Scripts\python.exe ci_tests.py --group policy  # 策略迁移
+.\.venv\Scripts\python.exe ci_tests.py --group engineering  # 工程化接口/校验/日志
 ```
+
+CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行；启动时日志写入 `output/logs/pfbench.log`。
 
 ---
 
@@ -60,8 +66,12 @@ D:\PandapowerPF\
 │  ├─ avc.py              多场站无功电压协调（灵敏度+最小二乘）
 │  ├─ socp.py             SOCP/SDP/MISOCP 优化、误差界与各类证书
 │  ├─ solver_adapter.py   求解器适配、三级策略、密钥与证书校验
+│  ├─ certificates.py     证书/KKT 残差辅助接口
+│  ├─ maintenance_inputs.py 检修排班输入校验接口
+│  ├─ logging_utils.py    统一日志配置（控制台 + output/logs）
 │  └─ cli.py              命令行入口
 ├─ ui\app.py              Streamlit 主界面
+├─ ui\parsers.py          界面文本解析辅助函数
 ├─ workspace\             工程库（每个工程一个文件夹：project.json + net.json）
 ├─ output\                导出的报告、图片、CSV/GeoJSON
 ├─ examples\脚本示例.py    Python 脚本接口示例
@@ -271,4 +281,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.6.0 · 2026-12-24
+版本 5.7.0 · 2026-12-24
