@@ -49,6 +49,16 @@ CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` �
 
 日志记录包含 `request_id` 字段（从界面、CLI 或 API 调用自动生成并贯穿一次操作），检索时支持 `--request-id`，并会自动读取 `.jsonl.1/.jsonl.2/.jsonl.3` 轮转备份。界面新增「日志」标签页，可按关键字、级别、事件、请求 ID、轮转备份进行检索。
 
+远程集中采集通过环境变量配置（异步 HTTP POST JSON）：
+
+```powershell
+$env:PFBENCH_REMOTE_LOG_URL = "https://logs.example.com/ingest"
+$env:PFBENCH_REMOTE_LOG_TOKEN = "your-access-token"
+.\.venv\Scripts\python.exe -m streamlit run ui\app.py
+```
+
+每条远程日志包含 `time`、`level`、`logger`、`message`、`request_id` 及 `event` 等业务字段；配置令牌时自动附加 `Authorization: Bearer <token>`；未配置地址时仅写本地文件。
+
 ---
 
 ## 二、目录结构
@@ -76,11 +86,14 @@ D:\PandapowerPF\
 │  ├─ maintenance_basic.py 基础检修排程
 │  ├─ maintenance_skills.py 技能解析与班组/个人技能继承
 │  ├─ maintenance_individuals.py 个人级排班与交接协助
+│  ├─ maintenance_multi.py 跨班组多技能操作票
+│  ├─ maintenance_slots.py 分时人数操作票与交接排程
 │  ├─ maintenance_two_stage.py 两阶段个人级排程
 │  ├─ maintenance_inputs.py 检修排班输入与高级参数校验接口
 │  ├─ optimize.py         储能优化调度（LP/滚动/随机/MPC）与策略对比
 │  ├─ avc.py              多场站无功电压协调（灵敏度+最小二乘）
-│  ├─ socp.py             SOCP/SDP/MISOCP 优化、误差界与各类证书
+│  ├─ socp.py             SOCP/SDP 核心求解与通用 SOCP 接口
+│  ├─ socp_misocp.py      机会约束/共享储能/峰值割/PWL MISOCP
 │  ├─ solver_adapter.py   求解器适配、三级策略、密钥与证书校验
 │  ├─ certificates.py     证书/KKT 残差辅助接口
 │  ├─ peaks.py            峰值曲线、容量灵敏度和自适应误差界
@@ -90,6 +103,8 @@ D:\PandapowerPF\
 ├─ ui\app.py              Streamlit 主界面
 ├─ ui\parsers.py          界面文本解析辅助函数
 ├─ ui\session.py          界面会话与工程打开/创建/保存
+├─ ui\advanced_panel.py   高级分析面板（时序/N-1/保护/对比/优化/AVC）
+├─ ui\formatting.py       界面表格数字格式辅助
 ├─ ui\io_panel.py         界面导入/导出面板
 ├─ ui\log_panel.py        界面日志检索面板
 ├─ workspace\             工程库（每个工程一个文件夹：project.json + net.json）
@@ -302,4 +317,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.11.0 · 2026-12-25
+版本 5.12.0 · 2026-12-25

@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 """工程化回归：接口拆分、输入校验、结构化错误与日志。"""
+import http.server
+import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -175,6 +178,47 @@ class EngineeringTest(unittest.TestCase):
                     self.assertIn(rid, text_path.read_text(encoding="utf-8"))
             finally:
                 setup_logging(log_file=None, structured_log_file=None, force=True)
+
+    def test_remote_log_handler(self):
+        received = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(n).decode("utf-8")
+                received.append({"auth": self.headers.get("Authorization"),
+                                 "body": json.loads(body)})
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        url = f"http://127.0.0.1:{server.server_address[1]}/logs"
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                logger = setup_logging(
+                    level="INFO",
+                    log_file=str(Path(tmp) / "pfbench.log"),
+                    structured_log_file=str(Path(tmp) / "pfbench.jsonl"),
+                    remote_log_url=url, remote_log_token="test-token", force=True)
+                with request_scope("remote") as rid:
+                    log_event("test", "INFO", "remote_event", "remote-log-test", value=7)
+                    for h in logger.handlers:
+                        h.flush()
+                self.assertTrue(received)
+                last = received[-1]
+                self.assertEqual(last["auth"], "Bearer test-token")
+                self.assertEqual(last["body"]["event"], "remote_event")
+                self.assertEqual(last["body"]["request_id"], rid)
+                self.assertEqual(last["body"]["value"], 7)
+            finally:
+                setup_logging(log_file=None, structured_log_file=None, force=True)
+                server.shutdown()
+                server.server_close()
 
     def test_logging_writes_file(self):
         with tempfile.TemporaryDirectory() as tmp:

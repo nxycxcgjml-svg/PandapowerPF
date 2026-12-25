@@ -7,6 +7,9 @@ import functools
 import json
 import logging
 import os
+import queue
+import threading
+import urllib.request
 import uuid
 from contextlib import contextmanager
 from datetime import datetime
@@ -80,36 +83,112 @@ class TextFormatter(logging.Formatter):
         return f"[{rid}] {base}" if rid else base
 
 
+_RESERVED_KEYS = {
+    "name", "msg", "args", "levelname", "levelno", "pathname", "filename",
+    "module", "exc_info", "exc_text", "stack_info", "lineno", "funcName",
+    "created", "msecs", "relativeCreated", "thread", "threadName",
+    "processName", "process", "message", "asctime", "taskName",
+}
+
+
+def _record_payload(record: logging.LogRecord) -> dict:
+    data = {
+        "time": datetime.fromtimestamp(record.created).isoformat(timespec="milliseconds"),
+        "level": record.levelname,
+        "logger": record.name,
+        "message": record.getMessage(),
+    }
+    rid = get_request_id()
+    if rid:
+        data["request_id"] = rid
+    for key, val in record.__dict__.items():
+        if key not in _RESERVED_KEYS and not key.startswith("_"):
+            data[key] = val
+    if record.exc_info:
+        data["exception"] = logging.Formatter().formatException(record.exc_info)
+    return data
+
+
 class JsonFormatter(logging.Formatter):
     """每条日志输出一行 JSON，保留 event 等 extra 字段。"""
 
-    _RESERVED = {
-        "name", "msg", "args", "levelname", "levelno", "pathname", "filename",
-        "module", "exc_info", "exc_text", "stack_info", "lineno", "funcName",
-        "created", "msecs", "relativeCreated", "thread", "threadName",
-        "processName", "process", "message", "asctime", "taskName",
-    }
-
     def format(self, record: logging.LogRecord) -> str:
-        data = {
-            "time": datetime.fromtimestamp(record.created).isoformat(timespec="milliseconds"),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": record.getMessage(),
-        }
-        rid = get_request_id()
-        if rid:
-            data["request_id"] = rid
-        for key, val in record.__dict__.items():
-            if key not in self._RESERVED and not key.startswith("_"):
-                data[key] = val
-        if record.exc_info:
-            data["exception"] = self.formatException(record.exc_info)
-        return json.dumps(data, ensure_ascii=False, default=str)
+        return json.dumps(_record_payload(record), ensure_ascii=False, default=str)
+
+
+class RemoteLogHandler(logging.Handler):
+    """异步 HTTP 日志采集：将 JSON 日志 POST 到集中日志服务。"""
+
+    def __init__(self, url: str, token: str | None = None,
+                 timeout: float = 1.5, max_queue: int = 1000):
+        super().__init__()
+        self.url = str(url)
+        self.token = token
+        self.timeout = float(timeout)
+        self._queue: queue.Queue = queue.Queue(maxsize=int(max_queue))
+        self._stop = object()
+        self._closed = False
+        self._thread = threading.Thread(target=self._worker, name="pfbench-remote-log",
+                                        daemon=True)
+        self._thread.start()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if self._closed:
+            return
+        try:
+            payload = json.dumps(_record_payload(record), ensure_ascii=False, default=str)
+            self._queue.put_nowait(payload)
+        except queue.Full:
+            pass
+        except Exception:
+            try:
+                self.handleError(record)
+            except Exception:
+                pass
+
+    def _worker(self) -> None:
+        while True:
+            item = self._queue.get()
+            try:
+                if item is self._stop:
+                    break
+                headers = {"Content-Type": "application/json"}
+                if self.token:
+                    headers["Authorization"] = f"Bearer {self.token}"
+                req = urllib.request.Request(self.url, data=item.encode("utf-8"),
+                                             headers=headers, method="POST")
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    resp.read()
+            except Exception:
+                pass
+            finally:
+                self._queue.task_done()
+
+    def flush(self) -> None:
+        if not self._closed:
+            try:
+                self._queue.join()
+            except Exception:
+                pass
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            try:
+                self._queue.put(self._stop, timeout=1.0)
+            except Exception:
+                pass
+            try:
+                self._thread.join(timeout=2.0)
+            except Exception:
+                pass
+        super().close()
 
 
 def setup_logging(level=logging.INFO, log_file: str | None = None,
                   structured_log_file: str | None = None,
+                  remote_log_url: str | None = None,
+                  remote_log_token: str | None = None,
                   force: bool = False) -> logging.Logger:
     """初始化 pfbench 日志；重复调用幂等，force=True 时重建处理器。"""
     logger = logging.getLogger(LOGGER_NAME)
@@ -152,6 +231,18 @@ def setup_logging(level=logging.INFO, log_file: str | None = None,
             logger._pfbench_structured_file = None
     else:
         logger._pfbench_structured_file = None
+    remote_url = remote_log_url or os.environ.get("PFBENCH_REMOTE_LOG_URL")
+    remote_token = remote_log_token or os.environ.get("PFBENCH_REMOTE_LOG_TOKEN")
+    if remote_url:
+        try:
+            rh = RemoteLogHandler(remote_url, remote_token)
+            rh.setLevel(level)
+            logger.addHandler(rh)
+            logger._pfbench_remote_url = remote_url
+        except Exception:
+            logger._pfbench_remote_url = None
+    else:
+        logger._pfbench_remote_url = None
     logger._pfbench_configured = True
     return logger
 
@@ -166,6 +257,10 @@ def get_log_file() -> str | None:
 
 def get_structured_log_file() -> str | None:
     return getattr(logging.getLogger(LOGGER_NAME), "_pfbench_structured_file", None)
+
+
+def get_remote_log_url() -> str | None:
+    return getattr(logging.getLogger(LOGGER_NAME), "_pfbench_remote_url", None)
 
 
 def log_event(name: str, level, event: str, message: str, **fields) -> None:
@@ -233,7 +328,8 @@ def search_logs(query: str | None = None, level=None, logger: str | None = None,
     return rows
 
 
-__all__ = ["LOGGER_NAME", "JsonFormatter", "TextFormatter", "setup_logging", "get_logger",
-           "get_log_file", "get_structured_log_file", "log_event", "search_logs",
-           "get_request_id", "set_request_id", "new_request_id", "clear_request_id",
+__all__ = ["LOGGER_NAME", "JsonFormatter", "TextFormatter", "RemoteLogHandler",
+           "setup_logging", "get_logger", "get_log_file", "get_structured_log_file",
+           "get_remote_log_url", "log_event", "search_logs", "get_request_id",
+           "set_request_id", "new_request_id", "clear_request_id",
            "request_scope", "with_request_id"]
