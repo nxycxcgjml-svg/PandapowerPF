@@ -34,6 +34,7 @@ cd D:\PandapowerPF
 .\.venv\Scripts\python.exe ci_tests.py --group ui      # 界面流程
 .\.venv\Scripts\python.exe ci_tests.py --group policy  # 策略迁移
 .\.venv\Scripts\python.exe ci_tests.py --group engineering  # 工程化接口/校验/日志
+.\.venv\Scripts\python.exe ci_verify.py                 # 本地矩阵验证（读取工作流并运行全部组）
 ```
 
 CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行。
@@ -43,7 +44,10 @@ CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` �
 ```powershell
 .\.venv\Scripts\python.exe -m pfbench.cli logs --level ERROR --event calc_failed --limit 20
 .\.venv\Scripts\python.exe -m pfbench.cli logs --query 检修 --logger pfbench.maintenance
+.\.venv\Scripts\python.exe -m pfbench.cli logs --request-id ui-xxxxxxxx
 ```
+
+日志记录包含 `request_id` 字段（从界面、CLI 或 API 调用自动生成并贯穿一次操作），检索时支持 `--request-id`，并会自动读取 `.jsonl.1/.jsonl.2/.jsonl.3` 轮转备份。
 
 ---
 
@@ -69,16 +73,20 @@ D:\PandapowerPF\
 │  ├─ network.py          网络可行性：储能注入裕度与调度校核
 │  ├─ renewable.py        新能源统计与出力/电量指标
 │  ├─ maintenance.py      检修排程、操作票与班组/人员分配
+│  ├─ maintenance_basic.py 基础检修排程
+│  ├─ maintenance_two_stage.py 两阶段个人级排程
+│  ├─ maintenance_inputs.py 检修排班输入与高级参数校验接口
 │  ├─ optimize.py         储能优化调度（LP/滚动/随机/MPC）与策略对比
 │  ├─ avc.py              多场站无功电压协调（灵敏度+最小二乘）
 │  ├─ socp.py             SOCP/SDP/MISOCP 优化、误差界与各类证书
 │  ├─ solver_adapter.py   求解器适配、三级策略、密钥与证书校验
 │  ├─ certificates.py     证书/KKT 残差辅助接口
-│  ├─ maintenance_inputs.py 检修排班输入校验接口
-│  ├─ logging_utils.py    统一日志配置（文本/JSONL 与集中检索）
+│  ├─ cut_pool.py         PWL 割平面池持久化与版本迁移
+│  ├─ logging_utils.py    统一日志配置（文本/JSONL、请求 ID 与集中检索）
 │  └─ cli.py              命令行入口
 ├─ ui\app.py              Streamlit 主界面
 ├─ ui\parsers.py          界面文本解析辅助函数
+├─ ui\session.py          界面会话与工程打开/创建/保存
 ├─ workspace\             工程库（每个工程一个文件夹：project.json + net.json）
 ├─ output\                导出的报告、图片、CSV/GeoJSON
 ├─ examples\脚本示例.py    Python 脚本接口示例
@@ -89,6 +97,7 @@ D:\PandapowerPF\
 ├─ constraints-ci.txt     CI 依赖版本约束
 ├─ tests\                 策略、核心数值、优化、界面与工程化回归测试
 ├─ ci_tests.py            全量回归测试入口
+├─ ci_verify.py           本地 CI 矩阵验证入口
 ├─ ci_policy_regression.py 策略专项回归入口
 └─ .github\workflows\regression.yml  GitHub Actions 自动回归
 ```
@@ -288,4 +297,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.9.0 · 2026-12-25
+版本 5.10.0 · 2026-12-25

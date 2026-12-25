@@ -14,6 +14,7 @@ from pandapower.shortcircuit import calc_sc
 
 from .labels import CALC_LABELS
 from .core import ensure_sc_params
+from .logging_utils import with_request_id
 
 _LOGGER = logging.getLogger("pfbench.engine")
 
@@ -82,6 +83,7 @@ def _solve_with_q_control(net, case: dict, max_iter: int = 8, tol: float = 0.05)
     return max_iter
 
 
+@with_request_id("calc")
 def run_calculation(net, case: dict) -> dict:
     """执行一个算例，返回 {ok, calc, seconds, message}。"""
     calc = case.get("calc", "loadflow")

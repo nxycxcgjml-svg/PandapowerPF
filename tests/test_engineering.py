@@ -10,7 +10,8 @@ BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
 sys.path.insert(0, BASE)
 from pfbench.core import Project, ProjectLoadError, ProjectSaveError, WORKSPACE
 from pfbench import certificates, engine, maintenance, solver_adapter
-from pfbench.logging_utils import get_logger, log_event, search_logs, setup_logging
+from pfbench.logging_utils import (get_logger, log_event, request_scope,
+                                    search_logs, setup_logging)
 from ui import parsers
 
 
@@ -155,19 +156,23 @@ class EngineeringTest(unittest.TestCase):
             try:
                 logger = setup_logging(level="INFO", log_file=str(text_path),
                                        structured_log_file=str(jsonl_path), force=True)
-                log_event("test", "INFO", "unit_event", "structured-log-test",
-                          component="engineering", value=3)
-                for h in logger.handlers:
-                    h.flush()
-                rows = search_logs(event="unit_event", path=str(jsonl_path))
-                self.assertEqual(len(rows), 1)
-                self.assertEqual(rows[0]["event"], "unit_event")
-                self.assertEqual(rows[0]["component"], "engineering")
-                self.assertEqual(rows[0]["value"], 3)
-                found = search_logs(query="structured-log-test", level="INFO",
-                                    logger="pfbench.test", path=str(jsonl_path))
-                self.assertEqual(len(found), 1)
-                self.assertEqual(search_logs(level="ERROR", path=str(jsonl_path)), [])
+                with request_scope("unit") as rid:
+                    log_event("test", "INFO", "unit_event", "structured-log-test",
+                              component="engineering", value=3)
+                    for h in logger.handlers:
+                        h.flush()
+                    rows = search_logs(event="unit_event", request_id=rid,
+                                       path=str(jsonl_path))
+                    self.assertEqual(len(rows), 1)
+                    self.assertEqual(rows[0]["event"], "unit_event")
+                    self.assertEqual(rows[0]["request_id"], rid)
+                    self.assertEqual(rows[0]["component"], "engineering")
+                    self.assertEqual(rows[0]["value"], 3)
+                    found = search_logs(query="structured-log-test", level="INFO",
+                                        logger="pfbench.test", path=str(jsonl_path))
+                    self.assertEqual(len(found), 1)
+                    self.assertEqual(search_logs(level="ERROR", path=str(jsonl_path)), [])
+                    self.assertIn(rid, text_path.read_text(encoding="utf-8"))
             finally:
                 setup_logging(log_file=None, structured_log_file=None, force=True)
 

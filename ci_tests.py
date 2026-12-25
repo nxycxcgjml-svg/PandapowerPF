@@ -17,7 +17,7 @@ GROUPS = {
              "test_maintenance_avc_numerical.py"],
     "ui": ["test_ui_flows.py"],
     "policy": ["test_policy*.py"],
-    "engineering": ["test_engineering.py"],
+    "engineering": ["test_engineering.py", "test_ci_workflow.py"],
 }
 
 

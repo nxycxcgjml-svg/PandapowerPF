@@ -2,14 +2,19 @@
 """PFBench 统一日志配置：控制台 + 文本轮转 + JSONL 结构化日志 + 检索。"""
 from __future__ import annotations
 
+import contextvars
+import functools
 import json
 import logging
 import os
+import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 LOGGER_NAME = "pfbench"
+_REQUEST_ID: contextvars.ContextVar = contextvars.ContextVar("pfbench_request_id", default=None)
 _DEFAULT_LOG = Path(__file__).resolve().parent.parent / "output" / "logs" / "pfbench.log"
 _DEFAULT_STRUCTURED_LOG = Path(__file__).resolve().parent.parent / "output" / "logs" / "pfbench.jsonl"
 
@@ -20,6 +25,59 @@ def _default_log_file() -> str:
 
 def _default_structured_log_file() -> str:
     return os.environ.get("PFBENCH_STRUCTURED_LOG_FILE", str(_DEFAULT_STRUCTURED_LOG))
+
+
+def get_request_id() -> str | None:
+    return _REQUEST_ID.get()
+
+
+def set_request_id(request_id: str | None) -> str | None:
+    _REQUEST_ID.set(request_id)
+    return request_id
+
+
+def new_request_id(prefix: str = "req") -> str:
+    rid = f"{prefix}-{uuid.uuid4().hex[:8]}"
+    _REQUEST_ID.set(rid)
+    return rid
+
+
+def clear_request_id() -> None:
+    _REQUEST_ID.set(None)
+
+
+@contextmanager
+def request_scope(prefix: str = "req"):
+    """为一段调用提供请求 ID；已有外层 ID 时复用，结束后恢复上下文。"""
+    existing = get_request_id()
+    if existing:
+        yield existing
+        return
+    token = _REQUEST_ID.set(f"{prefix}-{uuid.uuid4().hex[:8]}")
+    try:
+        yield _REQUEST_ID.get()
+    finally:
+        _REQUEST_ID.reset(token)
+
+
+def with_request_id(prefix: str = "req"):
+    """装饰器：没有请求上下文时为被装饰调用生成一个请求 ID。"""
+    def decorator(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            with request_scope(prefix):
+                return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+class TextFormatter(logging.Formatter):
+    """文本日志：有请求 ID 时在行首附加 [request_id]。"""
+
+    def format(self, record: logging.LogRecord) -> str:
+        base = super().format(record)
+        rid = get_request_id()
+        return f"[{rid}] {base}" if rid else base
 
 
 class JsonFormatter(logging.Formatter):
@@ -39,6 +97,9 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
+        rid = get_request_id()
+        if rid:
+            data["request_id"] = rid
         for key, val in record.__dict__.items():
             if key not in self._RESERVED and not key.startswith("_"):
                 data[key] = val
@@ -63,7 +124,7 @@ def setup_logging(level=logging.INFO, log_file: str | None = None,
                 pass
     logger.setLevel(level)
     logger.propagate = False
-    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    fmt = TextFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     ch = logging.StreamHandler()
     ch.setFormatter(fmt)
     ch.setLevel(level)
@@ -119,45 +180,60 @@ def log_event(name: str, level, event: str, message: str, **fields) -> None:
 
 
 def search_logs(query: str | None = None, level=None, logger: str | None = None,
-                event: str | None = None, since: str | None = None,
-                until: str | None = None, limit: int | None = 100,
-                path: str | None = None) -> list[dict]:
+                event: str | None = None, request_id: str | None = None,
+                since: str | None = None, until: str | None = None,
+                limit: int | None = 100, path: str | None = None,
+                include_rotated: bool = True) -> list[dict]:
     """集中检索 JSONL 结构化日志，返回按时间倒序的匹配记录。"""
     p = path or get_structured_log_file() or _default_structured_log_file()
     if not p or not os.path.exists(p):
         return []
+    paths = [p]
+    if include_rotated:
+        for i in range(1, 4):
+            rp = f"{p}.{i}"
+            if os.path.exists(rp):
+                paths.append(rp)
     level_name = None
     if level is not None:
         level_name = logging.getLevelName(level) if isinstance(level, int) else str(level).upper()
     rows = []
-    with open(p, "r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except Exception:
-                continue
-            if level_name and str(rec.get("level", "")).upper() != level_name:
-                continue
-            if logger and not str(rec.get("logger", "")).startswith(logger):
-                continue
-            if event and rec.get("event") != event:
-                continue
-            t = str(rec.get("time", ""))
-            if since and t < str(since):
-                continue
-            if until and t > str(until):
-                continue
-            if query and query.lower() not in json.dumps(rec, ensure_ascii=False).lower():
-                continue
-            rows.append(rec)
-    rows.reverse()
+    for fp in paths:
+        try:
+            with open(fp, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except Exception:
+                        continue
+                    if level_name and str(rec.get("level", "")).upper() != level_name:
+                        continue
+                    if logger and not str(rec.get("logger", "")).startswith(logger):
+                        continue
+                    if event and rec.get("event") != event:
+                        continue
+                    if request_id and rec.get("request_id") != request_id:
+                        continue
+                    t = str(rec.get("time", ""))
+                    if since and t < str(since):
+                        continue
+                    if until and t > str(until):
+                        continue
+                    if query and query.lower() not in json.dumps(rec, ensure_ascii=False).lower():
+                        continue
+                    rows.append(rec)
+        except Exception:
+            continue
+    rows.sort(key=lambda r: str(r.get("time", "")), reverse=True)
     if limit is not None and limit >= 0:
         rows = rows[:int(limit)]
     return rows
 
 
-__all__ = ["LOGGER_NAME", "JsonFormatter", "setup_logging", "get_logger",
-           "get_log_file", "get_structured_log_file", "log_event", "search_logs"]
+__all__ = ["LOGGER_NAME", "JsonFormatter", "TextFormatter", "setup_logging", "get_logger",
+           "get_log_file", "get_structured_log_file", "log_event", "search_logs",
+           "get_request_id", "set_request_id", "new_request_id", "clear_request_id",
+           "request_scope", "with_request_id"]
