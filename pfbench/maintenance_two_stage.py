@@ -8,7 +8,7 @@ from .logging_utils import with_request_id
 
 _LOGGER = logging.getLogger("pfbench.maintenance")
 
-from .maintenance import plan_maintenance_ops_individuals
+from .maintenance_individuals import plan_maintenance_ops_individuals
 
 
 @with_request_id("maint")

@@ -50,6 +50,15 @@ class UIFlowTest(unittest.TestCase):
             self.assertIsNotNone(path)
             self.assertTrue(os.path.exists(path), path)
 
+    def test_log_panel_available(self):
+        at = self._app()
+        self._open(at, "示例工程 - IEEE 9 节点")
+        self.assertIsNotNone(at.text_input(key="log_query"))
+        self.assertIsNotNone(at.selectbox(key="log_level"))
+        self.assertIsNotNone(at.text_input(key="log_event"))
+        self.assertIsNotNone(at.text_input(key="log_rid"))
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+
     def test_switch_to_shortcircuit_and_run(self):
         at = self._app()
         self._open(at, "示例工程 - IEEE 9 节点")

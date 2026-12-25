@@ -13,7 +13,10 @@ try:
 except Exception:  # pragma: no cover
     cp = None
 
-from .certificates import _kkt, _mip_gap, _milp_relaxation_cert, _solver_bounds
+from .certificates import (_kkt, _mip_gap, _milp_relaxation_cert, _solver_bounds,
+                          export_dual_certificate, reconstruct_dual_check,
+                          sdp_dual_certificate, verify_certificate_file)
+from .peaks import peak_curve, peak_curve_adaptive, peak_sensitivity
 from .cut_pool import (_PWL_CUT_POOL, _PWL_POOL_PATH, _PWL_POOL_VERSION,
                        _load_pool_file, _migrate_pool_entries, _save_pool_file,
                        clear_pwl_cut_pool, get_pwl_cut_pool, network_fingerprint,
@@ -1200,69 +1203,10 @@ def solve_min_peak_socp(net, profile: pd.DataFrame, step_hours: int = 1,
             "dual_cert": dual_cert,
             "storage_scale": float(storage_scale)}
 
-def peak_sensitivity(net, scenarios: list, step_hours: int = 1,
-                     terminal_soc: float | None = None, low: float = 0.8) -> list:
-    """有限差分估计各场景最小峰值对储能容量比例的灵敏度。"""
-    out = []
-    for sc in scenarios:
-        p1 = solve_min_peak_socp(net, sc, step_hours=step_hours, terminal_soc=terminal_soc, storage_scale=1.0)
-        p0 = solve_min_peak_socp(net, sc, step_hours=step_hours, terminal_soc=terminal_soc, storage_scale=low)
-        if p1.get("ok") and p0.get("ok"):
-            slope = (float(p0["min_peak_mw"]) - float(p1["min_peak_mw"])) / max(1.0 - low, 1e-6)
-            out.append({"peak": float(p1["min_peak_mw"]), "slope": max(0.0, slope)})
-        elif p1.get("ok"):
-            out.append({"peak": float(p1["min_peak_mw"]), "slope": 0.0})
-        else:
-            out.append({"peak": None, "slope": 0.0})
-    return out
 
 
-def reconstruct_dual_check(prob, tol_rel_gap: float = 1e-4, tol_res_pri: float = 1e-3,
-                           tol_res_dual: float = 0.1) -> dict:
-    """对偶重建（委托 solver_adapter，支持 CLARABEL/SCS 并自动降级）。"""
-    try:
-        from .solver_adapter import reconstruct_dual
-        return reconstruct_dual(prob, tol_rel_gap=tol_rel_gap, tol_res_pri=tol_res_pri,
-                                tol_res_dual=tol_res_dual)
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "message": str(exc)[:120]}
 
 
-def sdp_dual_certificate(prob) -> dict:
-    """提取 SDP 求解证书：原/对偶目标、间隙、残差与对偶可行性判定。"""
-    pv_, dv_, gv_ = _solver_bounds(prob)
-    cert = {"primal": pv_, "dual": dv_, "gap": gv_, "certified": False}
-    es = getattr(prob.solver_stats, "extra_stats", None)
-    info = es.get("info") if isinstance(es, dict) else None
-    if isinstance(info, dict):
-        rp = info.get("res_pri"); rd = info.get("res_dual")
-        cert["res_pri"] = rp; cert["res_dual"] = rd
-    try:
-        n_dual = sum(1 for c in prob.constraints if getattr(c, "dual_value", None) is not None)
-        cert["dual_constraints"] = n_dual
-    except Exception:
-        cert["dual_constraints"] = None
-    cert["explicit"] = reconstruct_dual_check(prob)
-    ex = cert["explicit"]
-    if ex.get("ok") or ex.get("recon_pobj") is not None:
-        cert["primal"] = ex.get("recon_pobj", cert.get("primal"))
-        cert["dual"] = ex.get("recon_dobj", cert.get("dual"))
-        cert["rel_gap"] = ex.get("rel_gap", cert.get("rel_gap"))
-        cert["res_pri"] = ex.get("recon_pri", cert.get("res_pri"))
-        cert["res_dual"] = ex.get("recon_dual", cert.get("res_dual"))
-        cert["solver"] = ex.get("solver")
-        cert["certified"] = bool(ex.get("ok"))
-    cert["status"] = prob.status
-    try:
-        cert["kkt"] = _kkt(prob)
-        if cert.get("kkt") is not None:
-            cert["gap_ok"] = bool(cert["kkt"].get("ok"))
-            cert["full_kkt"] = cert["kkt"].get("full_kkt")
-            if cert.get("gap") is None:
-                cert["gap"] = cert["kkt"].get("rel_gap")
-    except Exception:
-        pass
-    return cert
 
 def solve_misocp_peaks(net, scenarios: list, epsilon: float = 0.1,
                        import_limit_mw: float = 22.0, step_hours: int = 1,
@@ -1351,19 +1295,6 @@ def solve_misocp_peaks(net, scenarios: list, epsilon: float = 0.1,
                       "满足限值比例": round(len(chosen) / S, 3),
                       "最坏峰值(MW)": round(max(peaks), 2)}}
 
-def peak_curve(net, scenarios: list, scales=None, step_hours: int = 1,
-               terminal_soc: float | None = None) -> dict:
-    """对多个储能容量比例求各场景最小峰值，形成多点峰值曲线。"""
-    scales = list(scales) if scales else [0.0, 0.25, 0.5, 0.75, 1.0]
-    curves = []
-    for sc in scenarios:
-        pts = []
-        for x in scales:
-            r = solve_min_peak_socp(net, sc, step_hours=step_hours, terminal_soc=terminal_soc,
-                                    storage_scale=float(x))
-            pts.append(float(r["min_peak_mw"]) if r.get("ok") else None)
-        curves.append(pts)
-    return {"scales": scales, "curves": curves}
 
 
 def solve_misocp_pwl(net, scenarios: list, epsilon: float = 0.1,
@@ -1480,255 +1411,9 @@ def solve_misocp_pwl(net, scenarios: list, epsilon: float = 0.1,
                       "最坏峰值(MW)": round(max(peaks), 2)},
             "cut_pool": cuts}
 
-def export_dual_certificate(prob, out_path: str, cert: dict | None = None,
-                            stats: dict | None = None) -> dict:
-    """导出对偶证书：目标/残差 + 各约束对偶变量，写入 JSON。"""
-    import json, datetime
-    cert = cert or sdp_dual_certificate(prob)
-    cons = []
-    try:
-        for i, c in enumerate(prob.constraints):
-            dv = getattr(c, "dual_value", None)
-            if dv is None:
-                continue
-            try:
-                arr_ = np.asarray(dv)
-                if np.iscomplexobj(arr_):
-                    arr_ = np.real(arr_)
-                arr = arr_.astype(float).ravel().tolist()
-            except Exception:
-                arr = []
-            cons.append({"index": i, "type": type(c).__name__, "dual": arr})
-    except Exception:
-        cons = []
-    data = {"generated": datetime.datetime.now().isoformat(timespec="seconds"),
-            "certificate": cert, "stats": stats or {},
-            "dual_constraints": cons}
-    with open(out_path, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=1)
-    data["path"] = out_path
-    return data
 
 
-def verify_certificate_file(path: str, tol_rel_gap: float = 1e-4,
-                            tol_res_pri: float = 1e-3,
-                            tol_res_dual: float = 0.1) -> dict:
-    """独立复核证书文件：重算相对间隙并检查残差阈值。"""
-    import json
-    with open(path, "r", encoding="utf-8") as fh:
-        data = json.load(fh)
-    cert = data.get("certificate", {})
-    pv = cert.get("primal"); dv = cert.get("dual")
-    rp = cert.get("res_pri"); rd = cert.get("res_dual")
-    rel_gap = None
-    if pv is not None and dv is not None:
-        rel_gap = abs(float(pv) - float(dv)) / max(1.0, abs(float(pv)))
-    checks = {
-        "rel_gap": bool(rel_gap is not None and rel_gap < tol_rel_gap),
-        "res_pri": bool(rp is not None and abs(float(rp)) < tol_res_pri),
-        "res_dual": bool(rd is not None and abs(float(rd)) < tol_res_dual),
-        "dual_constraints": bool(data.get("dual_constraints")),
-    }
-    return {"ok": all(checks.values()), "checks": checks, "rel_gap": rel_gap,
-            "primal": pv, "dual": dv, "res_pri": rp, "res_dual": rd,
-            "dual_constraints": len(data.get("dual_constraints", []))}
 
-def peak_curve_adaptive(net, scenarios: list, tol: float = 0.05, max_points: int = 9,
-                        step_hours: int = 1, terminal_soc: float | None = None,
-                        error_budget: float | None = None,
-                        bound_tol: float = 1e-3) -> dict:
-    """自适应峰值曲线：区间二阶差估计曲率/误差上界，按全局误差积分预算加密。"""
-    xs = [0.0, 1.0]
-    cache = {}
-    def val_slope(si, x):
-        key = (si, round(float(x), 6))
-        if key not in cache:
-            r = solve_min_peak_socp(net, scenarios[si], step_hours=step_hours,
-                                    terminal_soc=terminal_soc, storage_scale=float(x))
-            d_ = r.get("derivative") if r.get("ok") else None
-            if d_ is None and r.get("slope") is not None:
-                d_ = -abs(float(r["slope"]))
-            cache[key] = (float(r["min_peak_mw"]) if r.get("ok") else None, d_,
-                          r.get("slope_components") if r.get("ok") else None,
-                          r.get("dual_cert") if r.get("ok") else None)
-        return cache[key]
-    def val(si, x):
-        return val_slope(si, x)[0]
-
-    def _seg_bound(pl, pm, pr, dl, dr, h, cl=None, cr=None):
-        d2 = abs(pl - 2.0 * pm + pr)
-        ch_ = d2 / 2.0
-        if dl is None or dr is None:
-            return max(0.0, pl - pm, 0.5 * (pl + pr) - pr), ch_, None, None, None
-        # 分量独立区间界（各约束类导数的 [min,max] 之和）
-        if cl and cr:
-            keys = set(cl) & set(cr)
-            dlow = sum(min(float(cl[k]), float(cr[k])) for k in keys if k != "total")
-            dhigh = sum(max(float(cl[k]), float(cr[k])) for k in keys if k != "total")
-        else:
-            dlow, dhigh = dl, dr
-        if dlow > dhigh:
-            dlow, dhigh = dhigh, dlow
-        xs_ = [0.0, h]
-        if abs(dlow - dhigh) > 1e-12:
-            xstar = (pr - pl - dhigh * h) / (dlow - dhigh)
-            if 0.0 < xstar < h:
-                xs_.append(xstar)
-        best = 0.0
-        for x in xs_:
-            chord = pl + (pr - pl) * x / h
-            tang = max(pl + dlow * x, pr + dhigh * (x - h))
-            best = max(best, chord - tang)
-        # Lipschitz 界：|p'| <= max(|dlow|,|dhigh|) => 线性插值误差 <= L*h/2
-        lip = max(abs(dlow), abs(dhigh)) * h / 2.0
-        cert = min(max(0.0, best), max(0.0, lip))
-        return max(0.0, cert), ch_, dlow, dhigh, lip
-    for si in range(len(scenarios)):
-        for x in xs:
-            val(si, x)
-    seg_info = []
-    while len(xs) < int(max_points):
-        seg_info = []
-        total_err = 0.0
-        best = None
-        for k in range(len(xs) - 1):
-            xl, xr = xs[k], xs[k + 1]
-            h = xr - xl
-            bounds = []; curvs = []; chords = []; lips = []; dcerts = []
-            for si in range(len(scenarios)):
-                pl = val(si, xl); pr = val(si, xr)
-                pm = val(si, (xl + xr) / 2.0)
-                dc_l = val_slope(si, xl)[3]; dc_r = val_slope(si, xr)[3]
-                if dc_l is not None and dc_r is not None:
-                    dcerts.append(bool(dc_l.get("ok") and dc_r.get("ok")))
-                if pl is None or pr is None or pm is None:
-                    continue
-                d2 = abs(pl - 2.0 * pm + pr)
-                chord = 0.5 * (pl + pr)
-                # 可验证上界：假设 f 凸且非增；若有对偶斜率则用切线包络
-                dl = val_slope(si, xl)[1]; dr = val_slope(si, xr)[1]
-                cl_ = val_slope(si, xl)[2]; cr_ = val_slope(si, xr)[2]
-                cert, ch_, dlow_, dhigh_, lip_ = _seg_bound(pl, pm, pr, dl, dr, h, cl_, cr_)
-                if cert + float(bound_tol) < ch_ - 1e-9:
-                    cert = ch_
-                bounds.append(cert + float(bound_tol)); curvs.append(4.0 * d2 / max(h * h, 1e-9))
-                chords.append(ch_); lips.append(lip_ if lip_ is not None else 0.0)
-            if not bounds:
-                continue
-            eb = max(bounds); cur = max(curvs)
-            seg_info.append({"区间": [round(xl, 4), round(xr, 4)], "宽度": round(h, 4),
-                             "验证上界": round(eb, 5), "弦误差": round(max(chords), 5),
-                             "Lipschitz界": round(max(lips), 5),
-                             "一致": bool(eb + 1e-9 >= max(chords)),
-                             "对偶证书": (bool(all(dcerts)) if dcerts else None),
-                             "曲率估计": round(cur, 4),
-                             "误差积分": round(eb * h, 5)})
-            total_err += eb * h
-            score = eb * h
-            if best is None or score > best[0]:
-                best = (score, (xl + xr) / 2.0, eb)
-        if not seg_info:
-            break
-        if error_budget is not None:
-            if total_err <= float(error_budget):
-                break
-        elif best[2] <= float(tol):
-            break
-        # 多点细探：在 1/4、1/2、3/4 处比较相对误差，选误差最大者作为分割点
-        split_x = best[1]
-        xl_b = xr_b = None
-        for kk in range(len(xs) - 1):
-            if xs[kk] < best[1] < xs[kk + 1]:
-                xl_b, xr_b = xs[kk], xs[kk + 1]
-                break
-        if xl_b is not None:
-            mid_b = 0.5 * (xl_b + xr_b)
-            hb = xr_b - xl_b
-            cands = []
-            for frac in (0.25, 0.5, 0.75):
-                xq = xl_b + frac * hb
-                errs = []
-                for si in range(len(scenarios)):
-                    pl = val(si, xl_b); pm = val(si, mid_b); pr = val(si, xr_b)
-                    vq = val(si, xq)
-                    if pl is None or pm is None or pr is None or vq is None:
-                        continue
-                    if frac <= 0.5:
-                        chord = pl + (pm - pl) * ((xq - xl_b) / max(mid_b - xl_b, 1e-12))
-                    else:
-                        chord = pm + (pr - pm) * ((xq - mid_b) / max(xr_b - mid_b, 1e-12))
-                    errs.append(abs(vq - chord) / max(1.0, abs(vq)))
-                cands.append((max(errs) if errs else 0.0, xq))
-            cands.sort(reverse=True)
-            split_x = cands[0][1]
-        xs.append(round(float(split_x), 6))
-        xs = sorted(set(xs))
-        for si in range(len(scenarios)):
-            val(si, split_x)
-    # 最终分段信息
-    seg_info = []
-    total_err = 0.0
-    for k in range(len(xs) - 1):
-        xl, xr = xs[k], xs[k + 1]
-        h = xr - xl
-        bounds = []; curvs = []; chords = []; lips = []; dcerts = []
-        for si in range(len(scenarios)):
-            pl = val(si, xl); pr = val(si, xr); pm = val(si, (xl + xr) / 2.0)
-            dc_l = val_slope(si, xl)[3]; dc_r = val_slope(si, xr)[3]
-            if dc_l is not None and dc_r is not None:
-                dcerts.append(bool(dc_l.get("ok") and dc_r.get("ok")))
-            if pl is None or pr is None or pm is None:
-                continue
-            d2 = abs(pl - 2.0 * pm + pr)
-            chord = 0.5 * (pl + pr)
-            dl = val_slope(si, xl)[1]; dr = val_slope(si, xr)[1]
-            cl_ = val_slope(si, xl)[2]; cr_ = val_slope(si, xr)[2]
-            cert, ch_, dlow_, dhigh_, lip_ = _seg_bound(pl, pm, pr, dl, dr, h, cl_, cr_)
-            if cert + float(bound_tol) < ch_ - 1e-9:
-                cert = ch_
-            bounds.append(cert + float(bound_tol))
-            curvs.append(4.0 * d2 / max(h * h, 1e-9)); chords.append(ch_)
-            lips.append(lip_ if lip_ is not None else 0.0)
-        if not bounds:
-            continue
-        eb = max(bounds)
-        total_err += eb * h
-        seg_info.append({"区间": [round(xl, 4), round(xr, 4)], "宽度": round(h, 4),
-                         "验证上界": round(eb, 5), "弦误差": round(max(chords), 5),
-                         "Lipschitz界": round(max(lips), 5),
-                         "一致": bool(eb + 1e-9 >= max(chords)),
-                         "对偶证书": (bool(all(dcerts)) if dcerts else None),
-                         "曲率估计": round(max(curvs), 4),
-                         "误差积分": round(eb * h, 5)})
-    curves = [[val(si, x) for x in xs] for si in range(len(scenarios))]
-    worst = max([s_["验证上界"] for s_ in seg_info] or [0.0])
-    n_incons = sum(1 for s_ in seg_info if not s_.get("一致", True))
-    n_dual = sum(1 for s_ in seg_info if s_.get("对偶证书") is True)
-    dcs_ = []
-    for cv_ in cache.values():
-        try:
-            if isinstance(cv_, tuple) and len(cv_) > 3 and isinstance(cv_[3], dict):
-                dcs_.append(cv_[3])
-        except Exception:
-            pass
-    cone_vals_ = [float(dc_.get("cone_residual")) for dc_ in dcs_
-                  if dc_.get("cone_residual") is not None]
-    kkt_list = [dc_.get("kkt") for dc_ in dcs_ if isinstance(dc_.get("kkt"), dict)]
-    certificate = {"total_error_upper": round(float(total_err), 6),
-                   "worst_segment_upper": round(float(worst), 6),
-                   "inconsistent_segments": int(n_incons),
-                   "dual_certified_segments": int(n_dual),
-                   "dual_certified_all": bool(n_dual == len(seg_info) and len(seg_info) > 0),
-                   "cone_residual_max": (round(max(cone_vals_), 6) if cone_vals_ else None),
-                   "kkt_all_ok": (bool(all(k_.get("ok", True) for k_ in kkt_list)) if kkt_list else None),
-                   "dual_infeasible_any": bool(any(dc_.get("dual_infeasible") for dc_ in dcs_)),
-                   "budget": error_budget, "margin": float(bound_tol),
-                   "meets_budget": bool(error_budget is not None and total_err <= float(error_budget))}
-    return {"scales": xs, "curves": curves, "evals": len(cache), "tol": tol,
-            "worst_error": worst, "error_budget": error_budget,
-            "total_error": total_err, "segments": seg_info,
-            "bound_tol": float(bound_tol), "inconsistent_segments": n_incons,
-            "certificate": certificate}
 
 
 def solve_misocp_pwl_adaptive(net, scenarios: list, epsilon: float = 0.1,

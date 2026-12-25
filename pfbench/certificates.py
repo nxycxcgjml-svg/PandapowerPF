@@ -109,5 +109,109 @@ def milp_relaxation_certificate(c, rows, lb, ub, xlb, xub, milp_obj) -> dict:
     return _milp_relaxation_cert(c, rows, lb, ub, xlb, xub, milp_obj)
 
 
+def reconstruct_dual_check(prob, tol_rel_gap: float = 1e-4, tol_res_pri: float = 1e-3,
+                           tol_res_dual: float = 0.1) -> dict:
+    """对偶重建（委托 solver_adapter，支持 CLARABEL/SCS 并自动降级）。"""
+    try:
+        from .solver_adapter import reconstruct_dual
+        return reconstruct_dual(prob, tol_rel_gap=tol_rel_gap, tol_res_pri=tol_res_pri,
+                                tol_res_dual=tol_res_dual)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "message": str(exc)[:120]}
+
+
+def sdp_dual_certificate(prob) -> dict:
+    """提取 SDP 求解证书：原/对偶目标、间隙、残差与对偶可行性判定。"""
+    pv_, dv_, gv_ = _solver_bounds(prob)
+    cert = {"primal": pv_, "dual": dv_, "gap": gv_, "certified": False}
+    es = getattr(prob.solver_stats, "extra_stats", None)
+    info = es.get("info") if isinstance(es, dict) else None
+    if isinstance(info, dict):
+        rp = info.get("res_pri"); rd = info.get("res_dual")
+        cert["res_pri"] = rp; cert["res_dual"] = rd
+    try:
+        n_dual = sum(1 for c in prob.constraints if getattr(c, "dual_value", None) is not None)
+        cert["dual_constraints"] = n_dual
+    except Exception:
+        cert["dual_constraints"] = None
+    cert["explicit"] = reconstruct_dual_check(prob)
+    ex = cert["explicit"]
+    if ex.get("ok") or ex.get("recon_pobj") is not None:
+        cert["primal"] = ex.get("recon_pobj", cert.get("primal"))
+        cert["dual"] = ex.get("recon_dobj", cert.get("dual"))
+        cert["rel_gap"] = ex.get("rel_gap", cert.get("rel_gap"))
+        cert["res_pri"] = ex.get("recon_pri", cert.get("res_pri"))
+        cert["res_dual"] = ex.get("recon_dual", cert.get("res_dual"))
+        cert["solver"] = ex.get("solver")
+        cert["certified"] = bool(ex.get("ok"))
+    cert["status"] = prob.status
+    try:
+        cert["kkt"] = _kkt(prob)
+        if cert.get("kkt") is not None:
+            cert["gap_ok"] = bool(cert["kkt"].get("ok"))
+            cert["full_kkt"] = cert["kkt"].get("full_kkt")
+            if cert.get("gap") is None:
+                cert["gap"] = cert["kkt"].get("rel_gap")
+    except Exception:
+        pass
+    return cert
+
+
+def export_dual_certificate(prob, out_path: str, cert: dict | None = None,
+                            stats: dict | None = None) -> dict:
+    """导出对偶证书：目标/残差 + 各约束对偶变量，写入 JSON。"""
+    import json, datetime
+    cert = cert or sdp_dual_certificate(prob)
+    cons = []
+    try:
+        for i, c in enumerate(prob.constraints):
+            dv = getattr(c, "dual_value", None)
+            if dv is None:
+                continue
+            try:
+                arr_ = np.asarray(dv)
+                if np.iscomplexobj(arr_):
+                    arr_ = np.real(arr_)
+                arr = arr_.astype(float).ravel().tolist()
+            except Exception:
+                arr = []
+            cons.append({"index": i, "type": type(c).__name__, "dual": arr})
+    except Exception:
+        cons = []
+    data = {"generated": datetime.datetime.now().isoformat(timespec="seconds"),
+            "certificate": cert, "stats": stats or {},
+            "dual_constraints": cons}
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+    data["path"] = out_path
+    return data
+
+
+def verify_certificate_file(path: str, tol_rel_gap: float = 1e-4,
+                            tol_res_pri: float = 1e-3,
+                            tol_res_dual: float = 0.1) -> dict:
+    """独立复核证书文件：重算相对间隙并检查残差阈值。"""
+    import json
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    cert = data.get("certificate", {})
+    pv = cert.get("primal"); dv = cert.get("dual")
+    rp = cert.get("res_pri"); rd = cert.get("res_dual")
+    rel_gap = None
+    if pv is not None and dv is not None:
+        rel_gap = abs(float(pv) - float(dv)) / max(1.0, abs(float(pv)))
+    checks = {
+        "rel_gap": bool(rel_gap is not None and rel_gap < tol_rel_gap),
+        "res_pri": bool(rp is not None and abs(float(rp)) < tol_res_pri),
+        "res_dual": bool(rd is not None and abs(float(rd)) < tol_res_dual),
+        "dual_constraints": bool(data.get("dual_constraints")),
+    }
+    return {"ok": all(checks.values()), "checks": checks, "rel_gap": rel_gap,
+            "primal": pv, "dual": dv, "res_pri": rp, "res_dual": rd,
+            "dual_constraints": len(data.get("dual_constraints", []))}
+
+
 __all__ = ["_solver_bounds", "_kkt", "_mip_gap", "_milp_relaxation_cert",
-           "kkt_certificate", "milp_relaxation_certificate"]
+           "kkt_certificate", "milp_relaxation_certificate",
+           "reconstruct_dual_check", "sdp_dual_certificate",
+           "export_dual_certificate", "verify_certificate_file"]

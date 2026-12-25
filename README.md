@@ -47,7 +47,7 @@ CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` �
 .\.venv\Scripts\python.exe -m pfbench.cli logs --request-id ui-xxxxxxxx
 ```
 
-日志记录包含 `request_id` 字段（从界面、CLI 或 API 调用自动生成并贯穿一次操作），检索时支持 `--request-id`，并会自动读取 `.jsonl.1/.jsonl.2/.jsonl.3` 轮转备份。
+日志记录包含 `request_id` 字段（从界面、CLI 或 API 调用自动生成并贯穿一次操作），检索时支持 `--request-id`，并会自动读取 `.jsonl.1/.jsonl.2/.jsonl.3` 轮转备份。界面新增「日志」标签页，可按关键字、级别、事件、请求 ID、轮转备份进行检索。
 
 ---
 
@@ -74,6 +74,8 @@ D:\PandapowerPF\
 │  ├─ renewable.py        新能源统计与出力/电量指标
 │  ├─ maintenance.py      检修排程、操作票与班组/人员分配
 │  ├─ maintenance_basic.py 基础检修排程
+│  ├─ maintenance_skills.py 技能解析与班组/个人技能继承
+│  ├─ maintenance_individuals.py 个人级排班与交接协助
 │  ├─ maintenance_two_stage.py 两阶段个人级排程
 │  ├─ maintenance_inputs.py 检修排班输入与高级参数校验接口
 │  ├─ optimize.py         储能优化调度（LP/滚动/随机/MPC）与策略对比
@@ -81,12 +83,15 @@ D:\PandapowerPF\
 │  ├─ socp.py             SOCP/SDP/MISOCP 优化、误差界与各类证书
 │  ├─ solver_adapter.py   求解器适配、三级策略、密钥与证书校验
 │  ├─ certificates.py     证书/KKT 残差辅助接口
+│  ├─ peaks.py            峰值曲线、容量灵敏度和自适应误差界
 │  ├─ cut_pool.py         PWL 割平面池持久化与版本迁移
 │  ├─ logging_utils.py    统一日志配置（文本/JSONL、请求 ID 与集中检索）
 │  └─ cli.py              命令行入口
 ├─ ui\app.py              Streamlit 主界面
 ├─ ui\parsers.py          界面文本解析辅助函数
 ├─ ui\session.py          界面会话与工程打开/创建/保存
+├─ ui\io_panel.py         界面导入/导出面板
+├─ ui\log_panel.py        界面日志检索面板
 ├─ workspace\             工程库（每个工程一个文件夹：project.json + net.json）
 ├─ output\                导出的报告、图片、CSV/GeoJSON
 ├─ examples\脚本示例.py    Python 脚本接口示例
@@ -297,4 +302,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.10.0 · 2026-12-25
+版本 5.11.0 · 2026-12-25

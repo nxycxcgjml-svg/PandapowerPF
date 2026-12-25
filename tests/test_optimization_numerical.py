@@ -7,7 +7,7 @@ import unittest
 BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
 sys.path.insert(0, BASE)
 from pfbench.core import Project, WORKSPACE
-from pfbench import timeseries, optimize, socp
+from pfbench import timeseries, optimize, peaks, socp
 
 
 class OptimizationNumericalTest(unittest.TestCase):
@@ -45,6 +45,19 @@ class OptimizationNumericalTest(unittest.TestCase):
         self.assertLessEqual(abs(float(r["stats"]["目标值"]) - 208478.8), 2500.0)
         self.assertEqual(r["stats"].get("完整KKT"), "通过")
         self.assertEqual(len(r["table"]), 24)
+
+    def test_peaks_module_baseline(self):
+        scenarios = optimize.make_scenarios(self.prof, n=1)
+        curve = peaks.peak_curve(self.p.net, scenarios, scales=[0.0, 1.0])
+        self.assertEqual(curve["scales"], [0.0, 1.0])
+        self.assertEqual(len(curve["curves"]), 1)
+        p0, p1 = curve["curves"][0]
+        self.assertIsNotNone(p0)
+        self.assertIsNotNone(p1)
+        self.assertLessEqual(p1, p0 + 1e-6)
+        sens = peaks.peak_sensitivity(self.p.net, scenarios, low=0.8)
+        self.assertEqual(len(sens), 1)
+        self.assertIsNotNone(sens[0]["peak"])
 
     def test_misocp_chance_baseline(self):
         scenarios = optimize.make_scenarios(self.prof, n=2)
