@@ -39,9 +39,9 @@ Update it with each release.
 
 ## Last recorded verification
 
-- Local Windows: 157 tests passed in ~105 s.
+- Local Windows: 157 tests passed in ~100 s.
 - Ubuntu 24.04 WSL coverage run: 157 tests passed (1 skipped), ~79% branch coverage in ~184 s.
-- CI status to be recorded after the 5.16.0 push; all prior 5.15.0 workflows passed.
+- CI run: 51976428818 (8 matrix jobs + coverage + quality + security) — passed.
 - Packaging: `python -m build` produced wheel and sdist.
 - Branch protection remains plan-blocked (see above).
 
