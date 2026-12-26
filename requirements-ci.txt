@@ -6,3 +6,6 @@ cryptography
 pandapower
 streamlit
 pyyaml
+matplotlib
+networkx
+openpyxl
