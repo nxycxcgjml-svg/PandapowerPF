@@ -18,7 +18,8 @@ pfbench Python API
       ├─ timeseries.py    sequential simulation
       ├─ n1.py            N-1 contingency screening
       ├─ protection.py    IEC 60255 coordination checks
-      ├─ optimize.py      storage dispatch and scenarios
+      ├─ optimize.py      storage dispatch and MPC/risk optimization
+      ├─ optimize_scenarios.py  scenario generation, reduction and pricing
       ├─ avc.py           multi-plant voltage coordination
       ├─ socp.py / socp_misocp.py / peaks.py / certificates.py
       │                   SOCP/SDP/MISOCP and certificates
@@ -98,7 +99,11 @@ Linux.
 - `ci_tests.py --group {core,ui,policy,engineering}` is the test entry point.
 - `.github/workflows/regression.yml` runs the 2 OS × 4 group matrix with
   Python 3.12.
-- A security job runs dependency audit and Bandit.
+- A security job runs dependency audit, Bandit and secret scanning.
+- A quality job runs ruff and progressive mypy checks; coverage job enforces a
+  75% branch coverage gate.
+- A health monitor and login watchdog write metrics/alerts and restart the UI
+  or receiver when their ports disappear.
 - Actions are pinned to commit SHAs and use read-only repository permissions.
 - Releases are tagged `vX.Y.Z`; release notes are generated from
   `CHANGELOG.md` and the build artifacts are attached to the GitHub Release.

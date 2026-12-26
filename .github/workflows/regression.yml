@@ -37,6 +37,42 @@ jobs:
           PF_BASE: ${{ github.workspace }}
         run: python ci_tests.py --group ${{ matrix.group }}
 
+
+
+  coverage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements-ci.txt -c constraints-ci.txt
+      - name: Run coverage gate
+        env:
+          PF_BASE: ${{ github.workspace }}
+        run: python -m coverage run ci_tests.py && python -m coverage report
+
+  quality:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Install lint tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff==0.17.8 mypy==2.5.0
+      - name: Ruff
+        run: ruff check .
+      - name: Mypy
+        run: mypy
+
   security:
     runs-on: ubuntu-latest
     permissions:
@@ -57,3 +93,5 @@ jobs:
         run: python -m pip_audit --local --ignore-vuln CVE-2026-137940
       - name: Static analysis
         run: bandit -q -r pfbench ui tools -ll
+      - name: Secret scan
+        run: python tools/secret_scan.py

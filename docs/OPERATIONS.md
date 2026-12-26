@@ -33,8 +33,10 @@ Secrets are stored in local files/credential stores, never in the repository.
 
 ## Remote log receiver
 
-The receiver is started automatically at Windows login via
-`tools/start_log_receiver.ps1`. Manual start:
+The receiver and Streamlit UI are supervised by `tools/service_watchdog.ps1`
+(installed as a Windows login startup shortcut). The watchdog checks ports
+8501/9500 every 30 seconds and restarts either service if it exits. Manual
+receiver start:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.ps1
@@ -52,9 +54,23 @@ Health check (Python, because the certificate is issued by the PFBench CA):
 .\.venv\Scripts\python.exe -c "import ssl,urllib.request; ctx=ssl.create_default_context(cafile=r'output\remote_logs\tls\ca.crt'); print(urllib.request.urlopen('https://127.0.0.1:9500/health', context=ctx).read().decode())"
 ```
 
-The receiver does not automatically restart if it crashes; the login startup
-script checks for a listening port and starts it again at the next login. For
-production, run it under a supervisor/service manager.
+Health checks are written to `output/logs/ops_health.jsonl` every 30 seconds;
+failures are written to `output/logs/ops_alerts.jsonl` and, if
+`PFBENCH_ALERT_WEBHOOK` is set, POSTed as JSON to that webhook. The watchdog
+also prunes rotated logs older than `PFBENCH_LOG_RETENTION_DAYS` (default 30).
+For production, run the watchdog under a Windows service/scheduler so it
+survives the user session.
+
+## Metrics, alerts and access control
+
+- `/health` checks: `tools/health_monitor.py --once` (platform + receiver).
+- Metrics: `output/logs/ops_health.jsonl`; alerts: `output/logs/ops_alerts.jsonl`.
+- Optional alert webhook: `PFBENCH_ALERT_WEBHOOK`.
+- Optional UI access token: `PFBENCH_UI_ACCESS_TOKEN`; when set, the Streamlit
+  UI requires that bearer value before showing project pages. Default is unset
+  for localhost use.
+- Secret redaction covers keys containing token/password/secret/authorization
+  and common GitHub/AWS/bearer patterns in messages and structured fields.
 
 ## Token and certificate rotation
 
@@ -119,8 +135,10 @@ configured downstream.
 
 ## Service ownership
 
-- The Streamlit UI is started manually by the user (or by an external service
-  manager); it is not registered as a Windows service.
-- The log receiver is started by the login startup shortcut.
+- The Streamlit UI and log receiver are started and supervised by the
+  `PFBench Services` login shortcut (`tools/service_watchdog.ps1`); they are not
+  registered as Windows services.
+- If higher durability is required, wrap the watchdog in a Windows service or
+  scheduled task with restart policy.
 - Docker Desktop is installed for container workflows and starts with the
   user session; the log receiver itself is a native Python process.

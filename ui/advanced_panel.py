@@ -13,6 +13,12 @@ from pfbench import (avc, compare, maintenance, n1, network, optimize,
                      timeseries)
 from pfbench.core import (WORKSPACE, Project, ProjectLoadError, list_projects, safe_name)
 from ui.formatting import num_fmt
+from ui.parsers import (_parse_combos, _parse_crew_days, _parse_crew_hours,
+                        _parse_crew_ranges, _parse_crew_skills, _parse_crew_slots,
+                        _parse_helper_costs, _parse_ind_leave, _parse_ind_shifts,
+                        _parse_individuals, _parse_list, _parse_partial_vac,
+                        _parse_rotations, _parse_skill_counts, _parse_skill_reqs,
+                        _parse_skill_staff, _parse_slots_int, _parse_windows)
 
 _LOGGER = logging.getLogger("pfbench.ui")
 

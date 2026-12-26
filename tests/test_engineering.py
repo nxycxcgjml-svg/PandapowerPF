@@ -378,6 +378,138 @@ class EngineeringTest(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_log_redaction_and_retention(self):
+        import logging
+        import time
+        from pfbench.logging_utils import prune_old_logs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log_file = Path(tmp) / "pfbench.jsonl"
+            logger = setup_logging(level="INFO", log_file=str(Path(tmp) / "pfbench.log"),
+                                   structured_log_file=str(log_file), force=True)
+            with request_scope("redact") as rid:
+                log_event("test", "INFO", "redaction_test", "Bearer secret-token-value",
+                          token="abc", password="p@ss", nested={"authorization": "xyz"})
+                for h in logger.handlers:
+                    h.flush()
+            line = json.loads(log_file.read_text(encoding="utf-8").strip().splitlines()[-1])
+            self.assertEqual(line["request_id"], rid)
+            self.assertEqual(line["token"], "***")
+            self.assertEqual(line["password"], "***")
+            self.assertEqual(line["nested"]["authorization"], "***")
+            self.assertNotIn("secret-token-value", line["message"])
+            old = Path(tmp) / "pfbench.log.1"
+            new = Path(tmp) / "pfbench.jsonl.1"
+            old.write_text("old", encoding="utf-8")
+            new.write_text("new", encoding="utf-8")
+            old_time = time.time() - 40 * 86400
+            os.utime(old, (old_time, old_time))
+            removed = prune_old_logs(max_age_days=30, log_dir=Path(tmp))
+            self.assertIn(str(old), removed)
+            self.assertNotIn(str(new), removed)
+            self.assertFalse(old.exists())
+            self.assertTrue(new.exists())
+            setup_logging(log_file=None, structured_log_file=None, force=True)
+
+    def test_policy_rejection_fallback_and_migration_schema(self):
+        from pfbench import solver_adapter as sa
+
+        saved = {
+            "path": sa._POLICY_PATH,
+            "loaded": sa._POLICY_LOADED,
+            "info": dict(sa._LOAD_INFO),
+            "migration": dict(sa.MIGRATION_POLICY),
+            "solver": dict(sa.SOLVER_POLICY),
+            "projects": dict(sa.PROJECT_POLICIES),
+            "cases": dict(sa.CASE_POLICIES),
+            "chain": list(sa._MIGRATION_CHAIN),
+        }
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                sa._POLICY_PATH = str(Path(tmp) / "policy.json")
+                sa._POLICY_LOADED = False
+                sa.SOLVER_POLICY.clear()
+                sa.SOLVER_POLICY.update({**sa._default_policy(), "prefer": "SCS"})
+                sa.PROJECT_POLICIES.clear()
+                sa.CASE_POLICIES.clear()
+                sa.MIGRATION_POLICY.update({"checksum_mismatch": "reject"})
+                sa.save_solver_policy()
+                self.assertEqual(sa.load_solver_policy(force=True)["prefer"], "SCS")
+                data = json.loads(Path(sa._POLICY_PATH).read_text(encoding="utf-8"))
+                data["checksum"] = "0" * 64
+                Path(sa._POLICY_PATH).write_text(
+                    json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+                fallback = sa.load_solver_policy(force=True)
+                self.assertEqual(fallback["prefer"], "CLARABEL")
+                self.assertEqual(sa.SOLVER_POLICY["prefer"], "CLARABEL")
+
+                sa._POLICY_LOADED = False
+                Path(sa._POLICY_PATH).write_text(
+                    json.dumps({"prefer": "SCS", "fallback": "CLARABEL"}),
+                    encoding="utf-8")
+                sa.load_solver_policy(force=True)
+                info = sa.get_policy_load_info()
+                self.assertEqual(info["schema"], 3)
+                self.assertEqual(info["schema_from"], 1)
+                self.assertEqual(info["migrations"], ["1->2", "2->3"])
+        finally:
+            sa._POLICY_PATH = saved["path"]
+            sa._POLICY_LOADED = saved["loaded"]
+            sa._LOAD_INFO = saved["info"]
+            sa.MIGRATION_POLICY.clear()
+            sa.MIGRATION_POLICY.update(saved["migration"])
+            sa.SOLVER_POLICY.clear()
+            sa.SOLVER_POLICY.update(saved["solver"])
+            sa.PROJECT_POLICIES.clear()
+            sa.PROJECT_POLICIES.update(saved["projects"])
+            sa.CASE_POLICIES.clear()
+            sa.CASE_POLICIES.update(saved["cases"])
+            sa._MIGRATION_CHAIN.clear()
+            sa._MIGRATION_CHAIN.extend(saved["chain"])
+
+    def test_secret_scan_and_health_monitor(self):
+        import argparse
+        import contextlib
+        import io
+        from tools.health_monitor import check_url, run_once
+        from tools.secret_scan import scan
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "clean.txt").write_text("hello world", encoding="utf-8")
+            self.assertEqual(scan(root), [])
+            (root / "leak.txt").write_text("ghp_" + "A" * 30, encoding="utf-8")
+            self.assertTrue(any("leak.txt" in item for item in scan(root)))
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}/health"
+            self.assertTrue(check_url(url)["ok"])
+            with tempfile.TemporaryDirectory() as tmp:
+                args = argparse.Namespace(
+                    platform_url=url, receiver_url=url, timeout=2.0, ca=None,
+                    out=str(Path(tmp) / "health.jsonl"),
+                    alerts_out=str(Path(tmp) / "alerts.jsonl"))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(run_once(args), 0)
+                self.assertTrue(Path(args.out).exists())
+                self.assertFalse(Path(args.alerts_out).exists())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
     def test_logging_writes_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_path = Path(tmp) / "logs" / "pfbench.log"

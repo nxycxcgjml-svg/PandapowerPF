@@ -234,7 +234,7 @@ def _zone_str(v) -> str:
 def empty_tables() -> dict[str, pd.DataFrame]:
     out = {}
     for key, schema in SCHEMAS.items():
-        rows = []
+        rows: list[Any] = []
         out[key] = pd.DataFrame(rows, columns=[c[0] for c in schema])
     return out
 

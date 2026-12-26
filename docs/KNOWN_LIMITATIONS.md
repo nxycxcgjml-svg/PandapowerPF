@@ -15,8 +15,10 @@ every PowerFactory model, controller, protection device or study object.
 - The supported delivery target is Windows x64 with the bundled Python 3.12.
 - Linux is validated for the automated test suite in CI/WSL; the documented
   start/setup scripts are Windows PowerShell-oriented.
-- The Streamlit UI is local-only by default and has no built-in multi-user
-  authentication, role model or audit log of user identity.
+- The Streamlit UI is local-only by default. An optional single shared access
+  token (`PFBENCH_UI_ACCESS_TOKEN`) is available, but it is not a multi-user
+  identity/role system or a substitute for a TLS reverse proxy and proper
+  authentication.
 
 ## Data and exchange formats
 
@@ -41,8 +43,9 @@ every PowerFactory model, controller, protection device or study object.
 - The remote log endpoint is a lightweight file-backed JSONL collector, not a
   full SIEM/ELK/Loki deployment. It has no built-in alerting, retention policy
   beyond local file rotation or distributed queue.
-- The receiver does not automatically restart itself if the process crashes;
-  a login startup script starts it when Windows starts a user session.
+- The receiver and UI are supervised by a user-session watchdog, not a
+  Windows service. Before login, or if the watchdog itself exits, automatic
+  supervision is unavailable; use a service manager for 24/7 operation.
 - The Streamlit platform is not registered as a Windows service.
 - Self-signed internal TLS certificates require installing the PFBench CA on
   any remote client; certificate lifecycle management is manual.
@@ -64,3 +67,5 @@ every PowerFactory model, controller, protection device or study object.
   matrix are not included.
 - The project license is MIT; third-party license obligations remain with the
   respective packages.
+- Overall branch coverage is now ~79% with a 75% CI gate; large UI branches
+  (`ui/advanced_panel.py`) and some solver branches remain less covered.

@@ -60,6 +60,31 @@ class UIFlowTest(unittest.TestCase):
         self.assertIsNotNone(at.text_input(key="log_rid"))
         self.assertFalse(list(at.exception), [e.value for e in at.exception])
 
+    def test_optional_access_token_gate(self):
+        old = os.environ.get("PFBENCH_UI_ACCESS_TOKEN")
+        os.environ["PFBENCH_UI_ACCESS_TOKEN"] = "test-access-token"
+        try:
+            at = AppTest.from_file(os.path.join(BASE, "ui", "app.py"), default_timeout=600)
+            at.run()
+            self.assertFalse(list(at.exception), [e.value for e in at.exception])
+            self.assertIsNotNone(at.text_input(key="ui_access_token"))
+            self.assertIsNone(at.selectbox(key="sel_project") if at.selectbox else None)
+            at.text_input(key="ui_access_token").set_value("wrong").run()
+            login = [b for b in at.button if b.label == "进入系统"]
+            login[0].click().run()
+            self.assertFalse(list(at.exception), [e.value for e in at.exception])
+            self.assertIsNotNone(at.text_input(key="ui_access_token"))
+            at.text_input(key="ui_access_token").set_value("test-access-token").run()
+            login = [b for b in at.button if b.label == "进入系统"]
+            login[0].click().run()
+            self.assertFalse(list(at.exception), [e.value for e in at.exception])
+            self.assertIsNotNone(at.selectbox(key="sel_project"))
+        finally:
+            if old is None:
+                os.environ.pop("PFBENCH_UI_ACCESS_TOKEN", None)
+            else:
+                os.environ["PFBENCH_UI_ACCESS_TOKEN"] = old
+
     def test_switch_to_shortcircuit_and_run(self):
         at = self._app()
         self._open(at, "示例工程 - IEEE 9 节点")

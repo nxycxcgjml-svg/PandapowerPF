@@ -37,7 +37,16 @@ cd <PFBench 仓库目录>
 .\.venv\Scripts\python.exe ci_verify.py                 # 本地矩阵验证（读取工作流并运行全部组）
 ```
 
-CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行，并包含依赖审计与 Bandit 静态分析任务。
+当前全量回归约 157 个测试；覆盖率门禁为 75%，本版本实测约 79%。本地质量检查：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install ruff mypy pre-commit
+.\.venv\Scripts\python.exe -m coverage run ci_tests.py
+.\.venv\Scripts\python.exe -m coverage report
+pre-commit run --all-files
+```
+
+CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行，并包含覆盖率门禁、质量检查（ruff/mypy）、依赖审计、Bandit 和秘密扫描任务。
 
 启动时日志同时写入文本文件 `output/logs/pfbench.log` 与 JSONL 结构化日志 `output/logs/pfbench.jsonl`。结构化日志支持检索：
 
@@ -60,13 +69,15 @@ $env:PFBENCH_REMOTE_LOG_CA = "C:\path\to\ca.crt"
 
 每条远程日志包含 `time`、`level`、`logger`、`message`、`request_id` 及 `event` 等业务字段；配置令牌时自动附加 `Authorization: Bearer <token>`；未配置地址时仅写本地文件。
 
-仓库还提供一个仅依赖 Python 标准库的接收端 [tools/log_receiver.py](tools/log_receiver.py)，默认仅监听本机，使用 `--certfile/--keyfile` 时启用 HTTPS，支持 Bearer token 校验、`/health` 健康检查和 JSONL 轮转落盘。Windows 登录时可由 `tools/start_log_receiver.ps1` 自动启动（该脚本在受控私有网络中监听 0.0.0.0 并加载 CA 签发的服务器证书）：
+仓库还提供一个仅依赖 Python 标准库的接收端 [tools/log_receiver.py](tools/log_receiver.py)，默认仅监听本机，使用 `--certfile/--keyfile` 时启用 HTTPS，支持 Bearer token 校验、`/health` 健康检查和 JSONL 轮转落盘。Windows 登录时由 `tools/service_watchdog.ps1` 启动并守护接收端与界面（受控私有网络中监听 0.0.0.0 并加载 CA 签发的服务器证书）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.ps1
 ```
 
 运行配置的 token 与 CA 路径保存在 `output\remote_log_token.txt` 和 `output\remote_logs\tls\ca.crt`，这些文件均不应提交到仓库。客户端必须信任 CA；远程接收端建议保持私有网络和防火墙限制。运维细节见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
+
+服务守护与指标：`tools/service_watchdog.ps1` 通过 Windows 登录启动，检查 8501/9500 端口并在服务退出时重启；它每轮调用 `tools/health_monitor.py` 写入 `output/logs/ops_health.jsonl`，异常写入 `ops_alerts.jsonl` 并可配置 `PFBENCH_ALERT_WEBHOOK`。日志敏感字段会脱敏，轮转日志默认保留 30 天（`PFBENCH_LOG_RETENTION_DAYS`）。需要临时对外暴露界面时，可设置 `PFBENCH_UI_ACCESS_TOKEN` 启用访问令牌门禁。
 
 ---
 
@@ -100,8 +111,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 │  ├─ maintenance_two_stage.py 两阶段个人级排程
 │  ├─ maintenance_inputs.py 检修排班输入与高级参数校验接口
 │  ├─ optimize.py         储能优化调度（LP/滚动/随机/MPC）与策略对比
+│  ├─ optimize_scenarios.py 场景生成/削减与价格辅助
 │  ├─ avc.py              多场站无功电压协调（灵敏度+最小二乘）
-│  ├─ socp.py             SOCP/SDP 核心求解与通用 SOCP 接口
+│  ├─ socp.py             多场景/联合/最小峰值等通用 SOCP 接口
+│  ├─ socp_distflow.py    DistFlow SOCP 求解器
+│  ├─ socp_sdp.py         SDP 环网求解器
 │  ├─ socp_misocp.py      机会约束/共享储能/峰值割/PWL MISOCP
 │  ├─ solver_adapter.py   求解器适配、三级策略、密钥与证书校验
 │  ├─ certificates.py     证书/KKT 残差辅助接口
@@ -126,6 +140,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 ├─ requirements-ci.txt    CI 依赖清单
 ├─ constraints-ci.txt     CI 依赖版本约束
 ├─ LICENSE                MIT 许可证
+├─ .pre-commit-config.yaml 本地代码规范钩子
 ├─ pyproject.toml         Python 打包元数据
 ├─ CHANGELOG.md            版本变更记录
 ├─ CONTRIBUTING.md         贡献指南
@@ -137,8 +152,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 ├─ ci_verify.py           本地 CI 矩阵验证入口
 ├─ ci_policy_regression.py 策略专项回归入口
 ├─ tools\
-│  ├─ log_receiver.py     集中日志接收端（Bearer token/JSONL）
-│  └─ start_log_receiver.ps1 日志接收端登录自启动脚本
+│  ├─ log_receiver.py     集中日志接收端（Bearer token/TLS/JSONL）
+│  ├─ start_log_receiver.ps1 日志接收端启动脚本
+│  ├─ start_platform.ps1  界面后台启动脚本
+│  ├─ service_watchdog.ps1 服务守护与登录自启动
+│  ├─ health_monitor.py   健康指标与告警
+│  └─ secret_scan.py      仓库密钥扫描
 └─ .github\
    ├─ workflows\regression.yml  GitHub Actions 自动回归
    ├─ workflows\release.yml    标签触发的构建与发布
@@ -341,4 +360,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.15.0 · 2026-12-26
+版本 5.16.0 · 2026-12-27

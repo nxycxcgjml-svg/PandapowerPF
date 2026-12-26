@@ -51,6 +51,17 @@ class CIWorkflowTest(unittest.TestCase):
             s.get("run", "") for s in data["jobs"]["security"].get("steps", []))
         self.assertIn("pip_audit", security_runs)
         self.assertIn("bandit", security_runs)
+        self.assertIn("secret_scan.py", security_runs)
+        self.assertIn("quality", data["jobs"])
+        quality_runs = "\n".join(
+            s.get("run", "") for s in data["jobs"]["quality"].get("steps", []))
+        self.assertIn("ruff check", quality_runs)
+        self.assertIn("mypy", quality_runs)
+        self.assertIn("coverage", data["jobs"])
+        coverage_runs = "\n".join(
+            s.get("run", "") for s in data["jobs"]["coverage"].get("steps", []))
+        self.assertIn("coverage run", coverage_runs)
+        self.assertIn("coverage report", coverage_runs)
 
     def test_package_metadata_and_required_files(self):
         import tomllib

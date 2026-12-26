@@ -2,8 +2,10 @@
 """电力系统仿真工作台 —— Streamlit 主界面。"""
 from __future__ import annotations
 
+import hmac
 import io
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -64,6 +66,21 @@ div[data-testid="stMetricValue"]{font-size:1.45rem}
 .small-note{color:#6b7785;font-size:12.5px}
 </style>
 """, unsafe_allow_html=True)
+
+
+# ----------------------------------------------------------------------------- 访问控制（可选）
+_ACCESS_TOKEN = os.environ.get("PFBENCH_UI_ACCESS_TOKEN", "")
+if _ACCESS_TOKEN and not st.session_state.get("_pfbench_ui_authenticated", False):
+    st.markdown("## 访问受控")
+    st.caption("该界面设置了访问令牌；请向管理员获取。")
+    _entered = st.text_input("访问令牌", type="password", key="ui_access_token")
+    if st.button("进入系统", key="ui_login"):
+        if hmac.compare_digest(_entered, _ACCESS_TOKEN):
+            st.session_state["_pfbench_ui_authenticated"] = True
+            st.rerun()
+        else:
+            st.error("访问令牌无效。")
+    st.stop()
 
 
 # ----------------------------------------------------------------------------- 状态

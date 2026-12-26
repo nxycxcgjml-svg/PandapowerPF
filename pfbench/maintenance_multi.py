@@ -142,87 +142,9 @@ def plan_maintenance_ops_multi(windows, crews: list | None = None, crew_skills: 
              "跨班组工序数": int(sum(1 for i in range(Tn) if len(set(df[df["任务"] == tickets[i]["任务"]]["班组"])) > 1)),
              "检修成本(元)": round(Tn * float(cost_per_task), 1),
              "停电损失(元)": round(sum(float(outage_mw) * t["时长"] * float(outage_price) for t in tickets), 1),
-             "技能匹配": ("是" if (crew_skills and (task_skills or op_skills or skill_combos)) else "未启用"),
-             "班次/休假": ("已启用" if (crew_available or crew_vacation or crew_shifts or crew_vacation_days or crew_rotations or crew_partial_vacation) else "未启用"),
-             "多日班次": (f"{days}天" if (crew_shifts or crew_rotations) else "未启用"),
-             "人员数量": ("已启用" if (crew_staff and op_staff) else "未启用"),
-             "按技能人员池": ("已启用" if (crew_skill_staff and op_skill_counts) else "未启用"),
-             "轮班模式": ("已启用" if crew_rotations else "未启用"),
-             "交接班(步)": int(handover_slots),
-             "连续班次上限(天)": (int(max_consecutive_days) if max_consecutive_days else None),
-             "最小休息间隔(天)": (int(min_rest_days) if min_rest_days else None),
-             "最小休息(小时)": int(min_rest_steps),
-             "交接班硬约束": ("是" if handover_hard else "否"),
-             "交接班合并窗口": ("是" if handover_merge else "否"),
-             "交接双方在场": ("是" if handover_joint else "否"),
-             "交接双班组资源变量": ("已启用" if (handover_joint and hlp_list) else "未启用"),
-             "协助班组数要求": int(handover_helper_count),
-             "交接班检查项数": (len(handover_items) if handover_items else 3),
-             "部分日休假": ("已启用" if crew_partial_vacation else "未启用"),
+             "技能匹配": ("是" if (crew_skills and (task_skills or op_skills)) else "未启用"),
              "先后校验": "通过"}
-
-    def _shift_intervals_s(cname):
-        ints = []
-        if crew_shifts and cname in crew_shifts:
-            for d_ in range(int(days)):
-                for (a_, b_) in crew_shifts[cname]:
-                    ints.append((int(a_) + d_ * int(day_length),
-                                 int(b_) + d_ * int(day_length) + int(handover_slots)))
-        if crew_rotations:
-            for d_, pat in enumerate(crew_rotations):
-                for (a_, b_) in (pat.get(cname, []) if isinstance(pat, dict) else []):
-                    ints.append((int(a_) + d_ * int(day_length),
-                                 int(b_) + d_ * int(day_length) + int(handover_slots)))
-        if not ints:
-            return [(0, H)]
-        if not handover_merge:
-            return sorted(ints)
-        ints.sort(key=lambda x: x[0])
-        merged_ = [list(ints[0])]
-        for a_, b_ in ints[1:]:
-            if a_ <= merged_[-1][1] + int(handover_slots):
-                merged_[-1][1] = max(merged_[-1][1], b_)
-            else:
-                merged_.append([a_, b_])
-        return [(a_, b_) for a_, b_ in merged_]
-    hc_rows = []
-    item_txt = ("；".join(handover_items) if handover_items
-                else "设备状态确认；安全措施交接；操作票签字")
-    for _, row_ in df.iterrows():
-        ints = _shift_intervals_s(row_["班组"])
-        st = int(row_["开始"]); en = int(row_["结束"])
-        need = not any(a_ <= st and en <= b_ for a_, b_ in ints)
-        hc_rows.append({"任务": row_["任务"], "工序": row_["工序"], "班组": row_["班组"],
-                        "开始": st, "结束": en, "交接班": ("是" if need else "否"),
-                        "检查项": (item_txt if need else "无")})
-    hc_df = pd.DataFrame(hc_rows)
-    stats["交接班检查(需交接工序数)"] = int((hc_df["交接班"] == "是").sum()) if len(hc_df) else 0
-    hlp_rows = []
-    for (cname_, bnd_, c2_), idx_ in hlp_idx.items():
-        if z[idx_] > 0.5:
-            hlp_rows.append({"主班组": cname_, "交接边界": bnd_, "协助班组": c2_,
-                             "交接时段": f"{bnd_}-{bnd_ + int(handover_slots)}"})
-    hlp_df = pd.DataFrame(hlp_rows)
-    stats["交接双班组占用"] = len(hlp_df)
-    occ_rows = []
-    win_slots = sorted({t_ for cname_ in crews for bnd_ in bd_map.get(cname_, [])
-                        for t_ in range(bnd_, min(H, bnd_ + int(handover_slots)))})
-    for t_ in win_slots:
-        row_ = {"时段": t_}
-        for cname_ in crews:
-            ci_ = crews.index(cname_)
-            occ = sum(float(z[z0 + (k * Cn + ci_) * H + t_]) for k in range(O))
-            for cname2_ in crews:
-                for bnd_ in bd_map.get(cname2_, []):
-                    if (cname2_ != cname_ and bnd_ <= t_ < bnd_ + int(handover_slots)
-                            and (cname2_, bnd_, cname_) in hlp_idx):
-                        occ += float(z[hlp_idx[(cname2_, bnd_, cname_)]])
-            row_[cname_] = round(occ, 2)
-        occ_rows.append(row_)
-    occ_df = pd.DataFrame(occ_rows)
-    stats["交接交叠占用矩阵行数"] = len(occ_df)
-    return {"ok": True, "table": df, "stats": stats, "handover_check": hc_df,
-            "handover_allocation": hlp_df, "handover_occupancy": occ_df}
+    return {"ok": True, "table": df, "stats": stats}
 
 
 __all__ = ["plan_maintenance_ops_multi"]

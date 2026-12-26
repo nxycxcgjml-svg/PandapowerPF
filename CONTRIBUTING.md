@@ -33,8 +33,20 @@ Targeted groups:
 ```
 
 Engineering tests cover path handling, error contracts, project persistence,
-logging, policy files and the log receiver. Add a regression test whenever a
-bug is fixed.
+logging, policy files, the log receiver, secret scanning and health checks.
+Add a regression test whenever a bug is fixed.
+
+For local quality checks:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-ci.txt -c constraints-ci.txt
+.\.venv\Scripts\python.exe -m coverage run ci_tests.py
+.\.venv\Scripts\python.exe -m coverage report
+pre-commit run --all-files
+```
+
+CI enforces a 75% branch coverage gate, Ruff bug-finding rules, mypy on core
+interfaces and the security scans. The current suite is about 157 tests.
 
 ## Code conventions
 

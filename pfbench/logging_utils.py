@@ -8,8 +8,10 @@ import json
 import logging
 import os
 import queue
+import re
 import ssl
 import threading
+import time
 import urllib.request
 import uuid
 from contextlib import contextmanager
@@ -82,7 +84,7 @@ class TextFormatter(logging.Formatter):
     """文本日志：有请求 ID 时在行首附加 [request_id]。"""
 
     def format(self, record: logging.LogRecord) -> str:
-        base = super().format(record)
+        base = _redact_text(super().format(record))
         rid = get_request_id()
         return f"[{rid}] {base}" if rid else base
 
@@ -95,19 +97,50 @@ _RESERVED_KEYS = {
 }
 
 
+_SENSITIVE_KEY_RE = re.compile(
+    r"(pass(word|phrase)|secret|token|api[_-]?key|authorization|cookie|private[_-]?key)", re.I)
+_SECRET_TEXT_PATTERNS = (
+    re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]+"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+)
+
+
+def _redact_text(value):
+    if not isinstance(value, str):
+        return value
+    out = value
+    for pattern in _SECRET_TEXT_PATTERNS:
+        out = pattern.sub("***", out)
+    return out
+
+
+def _redact_value(value, key: str = ""):
+    if key and _SENSITIVE_KEY_RE.search(str(key)):
+        return "***"
+    if isinstance(value, dict):
+        return {k: _redact_value(v, k) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_value(v) for v in value]
+    if isinstance(value, str):
+        return _redact_text(value)
+    return value
+
+
 def _record_payload(record: logging.LogRecord) -> dict:
     data = {
         "time": datetime.fromtimestamp(record.created).isoformat(timespec="milliseconds"),
         "level": record.levelname,
         "logger": record.name,
-        "message": record.getMessage(),
+        "message": _redact_text(record.getMessage()),
     }
     rid = get_request_id()
     if rid:
         data["request_id"] = rid
     for key, val in record.__dict__.items():
         if key not in _RESERVED_KEYS and not key.startswith("_"):
-            data[key] = val
+            data[key] = _redact_value(val, key)
     if record.exc_info:
         data["exception"] = logging.Formatter().formatException(record.exc_info)
     return data
@@ -165,12 +198,15 @@ class RemoteLogHandler(logging.Handler):
                     headers["Authorization"] = f"Bearer {self.token}"
                 req = urllib.request.Request(self.url, data=item.encode("utf-8"),
                                              headers=headers, method="POST")
-                kwargs = {"timeout": self.timeout}
-                if self.ssl_context is not None:
-                    kwargs["context"] = self.ssl_context
                 # 方案已在 __init__ 中校验为 http/https。
-                with urllib.request.urlopen(req, **kwargs) as resp:  # nosec B310
-                    resp.read()
+                if self.ssl_context is not None:
+                    with urllib.request.urlopen(  # nosec B310
+                            req, timeout=self.timeout, context=self.ssl_context) as resp:
+                        resp.read()
+                else:
+                    with urllib.request.urlopen(  # nosec B310
+                            req, timeout=self.timeout) as resp:
+                        resp.read()
             except Exception:
                 pass
             finally:
@@ -228,9 +264,9 @@ def setup_logging(level=logging.INFO, log_file: str | None = None,
         fh.setFormatter(fmt)
         fh.setLevel(level)
         logger.addHandler(fh)
-        logger._pfbench_log_file = path
+        setattr(logger, "_pfbench_log_file", path)
     except Exception:
-        logger._pfbench_log_file = None
+        setattr(logger, "_pfbench_log_file", None)
     spath = structured_log_file or _default_structured_log_file()
     if spath and spath != path:
         try:
@@ -239,11 +275,11 @@ def setup_logging(level=logging.INFO, log_file: str | None = None,
             jh.setFormatter(JsonFormatter())
             jh.setLevel(level)
             logger.addHandler(jh)
-            logger._pfbench_structured_file = spath
+            setattr(logger, "_pfbench_structured_file", spath)
         except Exception:
-            logger._pfbench_structured_file = None
+            setattr(logger, "_pfbench_structured_file", None)
     else:
-        logger._pfbench_structured_file = None
+        setattr(logger, "_pfbench_structured_file", None)
     remote_url = remote_log_url or os.environ.get("PFBENCH_REMOTE_LOG_URL")
     remote_token = remote_log_token or os.environ.get("PFBENCH_REMOTE_LOG_TOKEN")
     remote_ca = remote_log_ca or os.environ.get("PFBENCH_REMOTE_LOG_CA")
@@ -252,15 +288,15 @@ def setup_logging(level=logging.INFO, log_file: str | None = None,
             rh = RemoteLogHandler(remote_url, remote_token, ca_file=remote_ca)
             rh.setLevel(level)
             logger.addHandler(rh)
-            logger._pfbench_remote_url = remote_url
-            logger._pfbench_remote_ca = remote_ca
+            setattr(logger, "_pfbench_remote_url", remote_url)
+            setattr(logger, "_pfbench_remote_ca", remote_ca)
         except Exception:
-            logger._pfbench_remote_url = None
-            logger._pfbench_remote_ca = None
+            setattr(logger, "_pfbench_remote_url", None)
+            setattr(logger, "_pfbench_remote_ca", None)
     else:
-        logger._pfbench_remote_url = None
-        logger._pfbench_remote_ca = None
-    logger._pfbench_configured = True
+        setattr(logger, "_pfbench_remote_url", None)
+        setattr(logger, "_pfbench_remote_ca", None)
+    setattr(logger, "_pfbench_configured", True)
     return logger
 
 
@@ -349,8 +385,36 @@ def search_logs(query: str | None = None, level=None, logger: str | None = None,
     return rows
 
 
+def prune_old_logs(max_age_days: float | None = None,
+                   log_dir: str | Path | None = None) -> list[str]:
+    """删除超出保留期的本地轮转日志备份，返回已删除路径列表。"""
+    if max_age_days is None:
+        try:
+            max_age_days = float(os.environ.get("PFBENCH_LOG_RETENTION_DAYS", "30"))
+        except (TypeError, ValueError):
+            max_age_days = 30.0
+    if max_age_days <= 0:
+        return []
+    directory = Path(log_dir) if log_dir else OUTPUT_DIR / "logs"
+    if not directory.exists():
+        return []
+    cutoff = time.time() - float(max_age_days) * 86400.0
+    removed = []
+    patterns = ("pfbench.log.*", "pfbench.jsonl.*", "ops_health.jsonl.*",
+                "ops_alerts.jsonl.*", "watchdog.log.*")
+    for pattern in patterns:
+        for path in directory.glob(pattern):
+            try:
+                if path.is_file() and path.stat().st_mtime < cutoff:
+                    path.unlink()
+                    removed.append(str(path))
+            except OSError:
+                pass
+    return sorted(removed)
+
+
 __all__ = ["LOGGER_NAME", "JsonFormatter", "TextFormatter", "RemoteLogHandler",
            "setup_logging", "get_logger", "get_log_file", "get_structured_log_file",
-           "get_remote_log_url", "get_remote_log_ca", "log_event", "search_logs", "get_request_id",
+           "get_remote_log_url", "get_remote_log_ca", "prune_old_logs", "log_event", "search_logs", "get_request_id",
            "set_request_id", "new_request_id", "clear_request_id",
            "request_scope", "with_request_id"]

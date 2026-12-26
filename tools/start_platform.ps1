@@ -1,0 +1,27 @@
+# Start PFBench Streamlit UI in the background with remote-log configuration.
+$ErrorActionPreference = 'Continue'
+$base = Split-Path -Parent $PSScriptRoot
+$existing = Get-NetTCPConnection -LocalPort 8501 -State Listen -ErrorAction SilentlyContinue
+if ($existing) { exit 0 }
+$python = Join-Path $base '.venv\Scripts\python.exe'
+$app = Join-Path $base 'ui\app.py'
+if (-not (Test-Path $python)) { exit 1 }
+$cfgFile = Join-Path $base 'output\remote_log_config.json'
+if (Test-Path $cfgFile) {
+    $cfg = Get-Content $cfgFile -Raw | ConvertFrom-Json
+    if ($cfg.url) { $env:PFBENCH_REMOTE_LOG_URL = $cfg.url }
+    if ($cfg.ca) { $env:PFBENCH_REMOTE_LOG_CA = $cfg.ca }
+}
+$tokenFile = Join-Path $base 'output\remote_log_token.txt'
+if (Test-Path $tokenFile) {
+    $env:PFBENCH_REMOTE_LOG_TOKEN = (Get-Content $tokenFile -Raw).Trim()
+}
+$env:PYTHONPATH = $base
+$outLog = Join-Path $base 'output\logs\platform.stdout.log'
+$errLog = Join-Path $base 'output\logs\platform.stderr.log'
+New-Item -ItemType Directory -Force -Path (Join-Path $base 'output\logs') | Out-Null
+Start-Process -FilePath $python -WorkingDirectory $base -WindowStyle Hidden `
+    -ArgumentList @('-m', 'streamlit', 'run', $app, '--server.port', '8501',
+                    '--server.address', '127.0.0.1', '--server.headless', 'true',
+                    '--browser.gatherUsageStats', 'false') `
+    -RedirectStandardOutput $outLog -RedirectStandardError $errLog | Out-Null

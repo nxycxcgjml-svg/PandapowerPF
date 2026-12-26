@@ -6,6 +6,8 @@ import logging
 
 import numpy as np
 
+from .paths import ROOT
+
 _LOGGER = logging.getLogger("pfbench.solver_adapter")
 
 try:
@@ -151,9 +153,19 @@ def _merge_policy(base: dict, override: dict | None) -> dict:
 SOLVER_POLICY = _default_policy()        # 全局策略
 PROJECT_POLICIES: dict = {}              # 项目级覆盖
 CASE_POLICIES: dict = {}                 # 算例级覆盖（键 project::case）
+
+
+def _reset_policy_to_defaults() -> dict:
+    """清空已加载的项目/算例覆盖并回退到全新默认策略。"""
+    SOLVER_POLICY.clear()
+    SOLVER_POLICY.update(_default_policy())
+    PROJECT_POLICIES.clear()
+    CASE_POLICIES.clear()
+    return _merge_policy(_default_policy(), SOLVER_POLICY)
+
 _CURRENT_PROJECT = ""
 _CURRENT_CASE = ""
-_POLICY_PATH = r"D:\\PandapowerPF\\solver_policy.json"
+_POLICY_PATH = str(ROOT / "solver_policy.json")
 _POLICY_LOADED = False
 POLICY_SCHEMA_VERSION = 3
 _LOAD_INFO: dict = {}
@@ -161,7 +173,7 @@ _MIGRATION_CHAIN: list = []
 MIGRATION_POLICY = {"unknown": "best_effort", "checksum_mismatch": "warn",
                     "signature_failure": "warn"}
 POLICY_HMAC_KEY = "PowerFactoryPF-policy-key-2026"
-_POLICY_KEY_PATH = r"D:\\PandapowerPF\\policy_key.json"
+_POLICY_KEY_PATH = str(ROOT / "policy_key.json")
 _POLICY_KEYS: dict = {}
 
 
@@ -171,7 +183,7 @@ def _key_id_for(key: str) -> str:
 
 
 POLICY_PASSPHRASE = "PF-policy-passphrase-2026"
-_POLICY_ENV_PATH = r"D:\\PandapowerPF\\policy_env.json"
+_POLICY_ENV_PATH = str(ROOT / "policy_env.json")
 
 
 def _key_store_path() -> str:
@@ -283,7 +295,7 @@ def _encrypt_store(obj: dict, passphrase: str | None = None) -> dict:
             "tag": base64.b64encode(tag).decode()}
 
 
-def _decrypt_store(blob: dict) -> dict:
+def _decrypt_store(blob: dict, passphrase: str | None = None) -> dict:
     import base64, hashlib, hmac, json
     if blob.get("aead") == "fernet":
         salt = base64.b64decode(blob["salt"])
@@ -499,19 +511,22 @@ def load_solver_policy(force: bool = False) -> dict:
             data = json.load(fh)
         if not isinstance(data, dict):
             _POLICY_LOADED = True
-            return _merge_policy(_default_policy(), SOLVER_POLICY)
-        schema = data.get("schema")
-        if schema is None:
+            return _reset_policy_to_defaults()
+        schema_raw = data.get("schema")
+        if schema_raw is None:
             if "global" in data or "projects" in data or "cases" in data or "prefer" in data:
                 schema = 1
+                _LOAD_INFO["schema_from"] = 1
                 data = _migrate_1_to_2(data)
                 schema = 2
                 _LOAD_INFO["migrations"].append("1->2")
             else:
                 schema = 0
-        schema = int(schema)
+                _LOAD_INFO["schema_from"] = 0
+        else:
+            schema = int(schema_raw)
+            _LOAD_INFO["schema_from"] = schema
         _LOAD_INFO["schema"] = schema
-        _LOAD_INFO["schema_from"] = schema
         if isinstance(data.get("migration_policy"), dict):
             MIGRATION_POLICY.update(data["migration_policy"])
         _LOAD_INFO["migration_policy"] = dict(MIGRATION_POLICY)
@@ -549,7 +564,7 @@ def load_solver_policy(force: bool = False) -> dict:
                         _LOAD_INFO["warnings"].append("按签名失败策略拒绝加载，使用默认值")
                         _LOGGER.warning("按签名失败策略拒绝加载，使用默认值")
                         _POLICY_LOADED = True
-                        return _merge_policy(_default_policy(), SOLVER_POLICY)
+                        return _reset_policy_to_defaults()
             if not ok:
                 _LOAD_INFO["warnings"].append("策略文件校验和不匹配")
                 _LOGGER.warning("策略文件校验和不匹配：%s", _POLICY_PATH,
@@ -558,7 +573,7 @@ def load_solver_policy(force: bool = False) -> dict:
                     _LOAD_INFO["warnings"].append("按策略拒绝加载，使用默认值")
                     _LOGGER.warning("按校验和策略拒绝加载，使用默认值")
                     _POLICY_LOADED = True
-                    return _merge_policy(_default_policy(), SOLVER_POLICY)
+                    return _reset_policy_to_defaults()
         # 未知未来版本
         if schema > POLICY_SCHEMA_VERSION:
             mode_ = MIGRATION_POLICY.get("unknown", "best_effort")
@@ -567,7 +582,7 @@ def load_solver_policy(force: bool = False) -> dict:
             _LOGGER.warning("未知策略 schema %s，策略=%s", schema, mode_)
             if mode_ in ("reject", "defaults"):
                 _POLICY_LOADED = True
-                return _merge_policy(_default_policy(), SOLVER_POLICY)
+                return _reset_policy_to_defaults()
         # 迁移链
         while schema < POLICY_SCHEMA_VERSION:
             if schema == 1:
@@ -579,6 +594,7 @@ def load_solver_policy(force: bool = False) -> dict:
             schema += 1
             _LOAD_INFO["migrations"].append(f"{schema - 1}->{schema}")
             _LOAD_INFO["migrated"] = True
+        _LOAD_INFO["schema"] = schema
         SOLVER_POLICY.clear(); SOLVER_POLICY.update(_merge_policy(_default_policy(), data.get("global")))
         PROJECT_POLICIES.clear(); PROJECT_POLICIES.update(data.get("projects", {}) or {})
         CASE_POLICIES.clear(); CASE_POLICIES.update(data.get("cases", {}) or {})

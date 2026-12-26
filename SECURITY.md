@@ -49,16 +49,18 @@ with authentication, rate limiting and network ACLs.
 
 ## Platform exposure
 
-The Streamlit UI binds to `127.0.0.1` by default and has no built-in user
-authentication. Do not expose it directly to the public internet. Use a
-reverse proxy with authentication, TLS termination and access logs if
-multi-user or remote access is required.
+The Streamlit UI binds to `127.0.0.1` by default. It has an optional single
+shared access token via `PFBENCH_UI_ACCESS_TOKEN` for controlled remote
+exposure, but no multi-user identity/role model. Do not expose it directly to
+the public internet. Use a reverse proxy with authentication, TLS termination
+and access logs if multi-user or remote access is required.
 
 ## Dependency and CI security
 
 - GitHub Actions are pinned to commit SHAs and run with read-only default
   permissions.
-- CI runs `pip-audit` for dependency advisories and Bandit for static analysis.
+- CI runs `pip-audit` for dependency advisories, Bandit for static analysis and
+  a repository secret scan (`tools/secret_scan.py`).
 - Security findings should be triaged before release; do not suppress a finding
   without a documented reason.
 - Documented exception (2026-12-26): Pillow 13.0.0, CVE-2026-137940, has no

@@ -3,6 +3,39 @@
 All notable changes to PFBench are documented here. The project follows
 [Semantic Versioning](https://semver.org/) and dates use ISO 8601.
 
+## [5.16.0] - 2026-12-27
+
+### Added
+
+- Expanded regression suite from 46 to 157 tests, covering maintenance happy
+  paths, network/optimization flows, I/O/report/diagram/geo/CLI, UI parsers,
+  SOCP scenario reduction and policy/key-store branches.
+- CI coverage gate (75% minimum; measured ~79%) and separate coverage job.
+- Ruff, mypy and pre-commit configuration plus a CI quality job.
+- Repository secret scan (`tools/secret_scan.py`) in the security job.
+- Health metrics/alerting (`tools/health_monitor.py`), service watchdog and
+  platform background-start scripts, with Windows login autostart.
+- Optional UI access-token gate (`PFBENCH_UI_ACCESS_TOKEN`).
+- Log sensitive-field redaction and monthly/retention pruning
+  (`PFBENCH_LOG_RETENTION_DAYS`).
+- Extracted scenario generation/reduction helpers into
+  `pfbench/optimize_scenarios.py` and DistFlow/SDP solvers into
+  `pfbench/socp_distflow.py` / `pfbench/socp_sdp.py`.
+
+### Fixed
+
+- `plan_maintenance_ops_multi` successful path no longer references undefined
+  handover/staff variables.
+- `optimize_risk` and `optimize_two_stage` no longer raise `NameError` when
+  valid scenarios are supplied.
+- `optimize_mpc` now reports the requested scenario count instead of the
+  worst-case evaluation count.
+- Advanced-analysis maintenance controls again import all parser helpers.
+- Rejected policy loads now truly reset global/project/case policy to fresh
+  defaults; migration diagnostics report final and original schema correctly.
+- Policy/key file defaults no longer hardcode `D:\PandapowerPF`.
+- `_decrypt_store` accepts the legacy fallback passphrase correctly.
+
 ## [5.15.0] - 2026-12-26
 
 ### Added
