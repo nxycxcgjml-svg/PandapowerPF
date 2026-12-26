@@ -38,8 +38,8 @@ All notable changes to PFBench are documented here. The project follows
 - Remote log collection moved from plaintext HTTP to HTTPS with CA validation.
 - Remote log bearer token rotated; token and private keys restricted to the
   current user and SYSTEM/Administrators.
-- GitHub Actions pinned to immutable commit SHAs and granted read-only
-  repository permissions by default.
+- GitHub Actions pinned to immutable commit SHAs (checkout v6, setup-python v7)
+  and granted read-only repository permissions by default.
 - Dependency vulnerability scanning and Bandit static analysis added to CI.
 
 ### Fixed

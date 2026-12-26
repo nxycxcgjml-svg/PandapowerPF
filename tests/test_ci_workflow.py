@@ -52,6 +52,19 @@ class CIWorkflowTest(unittest.TestCase):
         self.assertIn("pip_audit", security_runs)
         self.assertIn("bandit", security_runs)
 
+    def test_package_metadata_and_required_files(self):
+        import tomllib
+
+        data = tomllib.loads((Path(BASE) / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(data["project"]["name"], "pfbench")
+        self.assertEqual(data["project"]["license"], "MIT")
+        self.assertIn("pfbench = \"pfbench.cli:main\"",
+                      (Path(BASE) / "pyproject.toml").read_text(encoding="utf-8"))
+        for name in ("LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
+                     "docs/ARCHITECTURE.md", "docs/OPERATIONS.md",
+                     "docs/KNOWN_LIMITATIONS.md", "docs/DELIVERY_CHECKLIST.md"):
+            self.assertTrue((Path(BASE) / name).exists(), name)
+
     def test_release_workflow_governance(self):
         path = Path(BASE) / ".github" / "workflows" / "release.yml"
         with open(path, "r", encoding="utf-8") as fh:
