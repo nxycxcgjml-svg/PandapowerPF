@@ -6,7 +6,7 @@ Update it with each release.
 ## Release identity
 
 - Version: 5.15.0
-- Commit: filled by the release workflow / tag
+- Commit: v5.15.0 release tag (workflow attaches wheel and sdist)
 - Platform target: Windows x64, Python 3.12
 - CI: GitHub Actions, Ubuntu + Windows, Python 3.12
 
@@ -27,8 +27,9 @@ Update it with each release.
 
 ## Last recorded verification
 
-- CI run: 51963222885 (regression matrix + security job) — passed.
-- Local Windows: 45 tests passed before the final metadata test; final count 46.
+- CI run: 51963816124 (8 matrix jobs + security job) — passed.
+- GitHub Actions now uses pinned checkout v6 and setup-python v7.
+- Local Windows: 46 tests passed; local Ubuntu 24.04 WSL groups also passed.
 - Local Ubuntu 24.04 WSL: all groups passed.
 - Packaging: `python -m build` produced wheel and sdist.
 - Branch protection remains plan-blocked (see above).
