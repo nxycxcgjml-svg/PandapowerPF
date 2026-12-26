@@ -52,7 +52,7 @@ pydantic_core==2.50.5
 pydeck==0.9.3
 pyparsing==3.3.3
 python-dateutil==4.0.0
-python-multipart==0.0.34
+python-multipart==0.0.37
 pytz==2026.6
 qdldl==0.1.9.post1
 referencing==0.37.0
