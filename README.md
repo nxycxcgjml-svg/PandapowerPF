@@ -59,6 +59,17 @@ $env:PFBENCH_REMOTE_LOG_TOKEN = "your-access-token"
 
 每条远程日志包含 `time`、`level`、`logger`、`message`、`request_id` 及 `event` 等业务字段；配置令牌时自动附加 `Authorization: Bearer <token>`；未配置地址时仅写本地文件。
 
+仓库还提供一个仅依赖 Python 标准库的接收端 [tools/log_receiver.py](tools/log_receiver.py)，支持 Bearer token 校验、`/health` 健康检查和 JSONL 轮转落盘：
+
+```powershell
+.\.venv\Scripts\python.exe tools\log_receiver.py `
+  --host 0.0.0.0 --port 9500 `
+  --log-file output\remote_logs\ingest.jsonl `
+  --token-file output\remote_log_token.txt
+```
+
+接收端配置后，将相同的 token 写入 `output\remote_log_token.txt` 即可。Windows 登录时可通过 `tools/start_log_receiver.ps1` 自动启动接收端。
+
 ---
 
 ## 二、目录结构
@@ -119,6 +130,9 @@ D:\PandapowerPF\
 ├─ ci_tests.py            全量回归测试入口
 ├─ ci_verify.py           本地 CI 矩阵验证入口
 ├─ ci_policy_regression.py 策略专项回归入口
+├─ tools\
+│  ├─ log_receiver.py     集中日志接收端（Bearer token/JSONL）
+│  └─ start_log_receiver.ps1 日志接收端登录自启动脚本
 └─ .github\workflows\regression.yml  GitHub Actions 自动回归
 ```
 
@@ -317,4 +331,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.13.0 · 2026-12-26
+版本 5.14.0 · 2026-12-26

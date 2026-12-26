@@ -220,6 +220,38 @@ class EngineeringTest(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_log_receiver_roundtrip(self):
+        import urllib.error
+        import urllib.request
+        from tools.log_receiver import make_server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            srv = make_server("127.0.0.1", 0, "tok", Path(tmp) / "ingest.jsonl")
+            thread = threading.Thread(target=srv.serve_forever, daemon=True)
+            thread.start()
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            try:
+                req = urllib.request.Request(
+                    base + "/ingest", data=b'{"event":"receiver_test","value":3}',
+                    headers={"Content-Type": "application/json",
+                             "Authorization": "Bearer tok"}, method="POST")
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 202)
+                with urllib.request.urlopen(base + "/health", timeout=5) as resp:
+                    self.assertEqual(json.loads(resp.read())["received"], 1)
+                with open(Path(tmp) / "ingest.jsonl", encoding="utf-8") as fh:
+                    self.assertEqual(json.loads(fh.readline())["event"], "receiver_test")
+                bad = urllib.request.Request(
+                    base + "/ingest", data=b'{"event":"x"}',
+                    headers={"Content-Type": "application/json",
+                             "Authorization": "Bearer bad"}, method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad, timeout=5)
+                self.assertEqual(ctx.exception.code, 401)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_logging_writes_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_path = Path(tmp) / "logs" / "pfbench.log"
