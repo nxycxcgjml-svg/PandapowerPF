@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 
+from .paths import OUTPUT_DIR
+
 _LOGGER = logging.getLogger("pfbench.cut_pool")
 
 _PWL_CUT_POOL: dict = {}
 _PWL_POOL_VERSION = 2
-_PWL_POOL_PATH = r"D:\PandapowerPF\output\pwl_cut_pool.json"
+_PWL_POOL_PATH = str(OUTPUT_DIR / "pwl_cut_pool.json")
 
 
 def network_fingerprint(net) -> str:
@@ -31,7 +33,7 @@ def network_fingerprint(net) -> str:
         use = [c for c in cols if c in df.columns]
         if use:
             parts.append(tbl + ":" + df[use].round(4).to_csv(index=False))
-    return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:12]
 
 
 def _migrate_pool_entries(entries: dict) -> dict:

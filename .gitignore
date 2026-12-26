@@ -21,3 +21,10 @@ install.log
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Packaging/test artifacts
+build/
+dist/
+*.egg-info/
+.coverage
+htmlcov/

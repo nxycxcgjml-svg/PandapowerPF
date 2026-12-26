@@ -21,7 +21,7 @@
 命令行方式：
 
 ```powershell
-cd D:\PandapowerPF
+cd <PFBench 仓库目录>
 .\.venv\Scripts\python.exe -m pfbench.cli info
 .\.venv\Scripts\python.exe -m pfbench.cli demo --template "IEEE 9 节点"
 ```
@@ -37,7 +37,7 @@ cd D:\PandapowerPF
 .\.venv\Scripts\python.exe ci_verify.py                 # 本地矩阵验证（读取工作流并运行全部组）
 ```
 
-CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行。
+CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行，并包含依赖审计与 Bandit 静态分析任务。
 
 启动时日志同时写入文本文件 `output/logs/pfbench.log` 与 JSONL 结构化日志 `output/logs/pfbench.jsonl`。结构化日志支持检索：
 
@@ -49,33 +49,31 @@ CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` �
 
 日志记录包含 `request_id` 字段（从界面、CLI 或 API 调用自动生成并贯穿一次操作），检索时支持 `--request-id`，并会自动读取 `.jsonl.1/.jsonl.2/.jsonl.3` 轮转备份。界面新增「日志」标签页，可按关键字、级别、事件、请求 ID、轮转备份进行检索。
 
-远程集中采集通过环境变量配置（异步 HTTP POST JSON）：
+远程集中采集通过环境变量配置（异步 HTTPS POST JSON）：
 
 ```powershell
 $env:PFBENCH_REMOTE_LOG_URL = "https://logs.example.com/ingest"
 $env:PFBENCH_REMOTE_LOG_TOKEN = "your-access-token"
+$env:PFBENCH_REMOTE_LOG_CA = "C:\path\to\ca.crt"
 .\.venv\Scripts\python.exe -m streamlit run ui\app.py
 ```
 
 每条远程日志包含 `time`、`level`、`logger`、`message`、`request_id` 及 `event` 等业务字段；配置令牌时自动附加 `Authorization: Bearer <token>`；未配置地址时仅写本地文件。
 
-仓库还提供一个仅依赖 Python 标准库的接收端 [tools/log_receiver.py](tools/log_receiver.py)，支持 Bearer token 校验、`/health` 健康检查和 JSONL 轮转落盘：
+仓库还提供一个仅依赖 Python 标准库的接收端 [tools/log_receiver.py](tools/log_receiver.py)，默认仅监听本机，使用 `--certfile/--keyfile` 时启用 HTTPS，支持 Bearer token 校验、`/health` 健康检查和 JSONL 轮转落盘。Windows 登录时可由 `tools/start_log_receiver.ps1` 自动启动（该脚本在受控私有网络中监听 0.0.0.0 并加载 CA 签发的服务器证书）：
 
 ```powershell
-.\.venv\Scripts\python.exe tools\log_receiver.py `
-  --host 0.0.0.0 --port 9500 `
-  --log-file output\remote_logs\ingest.jsonl `
-  --token-file output\remote_log_token.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.ps1
 ```
 
-接收端配置后，将相同的 token 写入 `output\remote_log_token.txt` 即可。Windows 登录时可通过 `tools/start_log_receiver.ps1` 自动启动接收端。
+运行配置的 token 与 CA 路径保存在 `output\remote_log_token.txt` 和 `output\remote_logs\tls\ca.crt`，这些文件均不应提交到仓库。客户端必须信任 CA；远程接收端建议保持私有网络和防火墙限制。运维细节见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
 
 ---
 
 ## 二、目录结构
 
 ```
-D:\PandapowerPF\
+<PFBench>\
 ├─ Python\                自带 Python 3.12.10 解释器
 ├─ .venv\                 虚拟环境（pandapower / streamlit / openpyxl / lxml …）
 ├─ pfbench\               平台核心包
@@ -109,6 +107,7 @@ D:\PandapowerPF\
 │  ├─ certificates.py     证书/KKT 残差辅助接口
 │  ├─ peaks.py            峰值曲线、容量灵敏度和自适应误差界
 │  ├─ cut_pool.py         PWL 割平面池持久化与版本迁移
+│  ├─ paths.py            输出/工作区路径与环境变量配置
 │  ├─ logging_utils.py    统一日志配置（文本/JSONL、请求 ID 与集中检索）
 │  └─ cli.py              命令行入口
 ├─ ui\app.py              Streamlit 主界面
@@ -126,6 +125,13 @@ D:\PandapowerPF\
 ├─ requirements.txt       运行时依赖清单（pip freeze）
 ├─ requirements-ci.txt    CI 依赖清单
 ├─ constraints-ci.txt     CI 依赖版本约束
+├─ LICENSE                MIT 许可证
+├─ pyproject.toml         Python 打包元数据
+├─ CHANGELOG.md            版本变更记录
+├─ CONTRIBUTING.md         贡献指南
+├─ SECURITY.md             安全策略
+├─ THIRD_PARTY_NOTICES.md  第三方许可说明
+├─ docs\                  架构、运维、已知限制和交付检查清单
 ├─ tests\                 策略、核心数值、优化、界面与工程化回归测试
 ├─ ci_tests.py            全量回归测试入口
 ├─ ci_verify.py           本地 CI 矩阵验证入口
@@ -133,7 +139,10 @@ D:\PandapowerPF\
 ├─ tools\
 │  ├─ log_receiver.py     集中日志接收端（Bearer token/JSONL）
 │  └─ start_log_receiver.ps1 日志接收端登录自启动脚本
-└─ .github\workflows\regression.yml  GitHub Actions 自动回归
+└─ .github\
+   ├─ workflows\regression.yml  GitHub Actions 自动回归
+   ├─ workflows\release.yml    标签触发的构建与发布
+   └─ dependabot.yml            依赖与 Action 更新
 ```
 
 ---
@@ -277,12 +286,12 @@ D:\PandapowerPF\
 
 ```python
 import sys
-sys.path.insert(0, r"D:\PandapowerPF")
+sys.path.insert(0, ".")
 
 from pfbench.core import Project, build_net
 from pfbench import engine, timeseries, n1, protection, compare, geo, report
 
-p = Project.load(r"D:\PandapowerPF\workspace\示例工程 - IEEE 9 节点")
+p = Project.load("workspace/示例工程 - IEEE 9 节点")
 tables = p.tables()
 tables["load"].loc[0, "p_mw"] *= 1.1
 p.net = build_net(tables, p.name)
@@ -326,9 +335,10 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ## 九、许可与致谢
 
-- pandapower：BSD-3-Clause；Streamlit：Apache-2.0；openpyxl：MIT；Matplotlib：PSF/BSD 兼容；lxml：BSD。
-- 本平台自身的组织与界面代码可自由用于学习、教学与研究。
+- PFBench 自身以 **MIT License** 发布，详见 [LICENSE](LICENSE)。
+- 第三方依赖许可与归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；其中 pandapower 为 BSD-3-Clause，Streamlit 为 Apache-2.0，openpyxl 为 MIT。
+- 交付、架构、运维、已知限制与检查清单见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/OPERATIONS.md](docs/OPERATIONS.md)、[docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md)、[docs/DELIVERY_CHECKLIST.md](docs/DELIVERY_CHECKLIST.md)。
 
 ---
 
-版本 5.14.0 · 2026-12-26
+版本 5.15.0 · 2026-12-26

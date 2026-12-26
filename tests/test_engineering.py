@@ -9,7 +9,7 @@ import threading
 import unittest
 from pathlib import Path
 
-BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
+BASE = os.environ.get("PF_BASE", str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, BASE)
 from pfbench.core import Project, ProjectLoadError, ProjectSaveError, WORKSPACE
 from pfbench import certificates, engine, maintenance, solver_adapter
@@ -50,6 +50,65 @@ class EngineeringTest(unittest.TestCase):
             with self.assertLogs("pfbench.core", level="ERROR"):
                 with self.assertRaises(ProjectSaveError):
                     p.save(blocker / "project")
+
+    def test_project_atomic_save_and_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "proj"
+            p = Project.load(WORKSPACE / "示例工程 - IEEE 9 节点")
+            p.save(d)
+            meta = json.loads((d / "project.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["schema_version"], 2)
+            self.assertTrue(meta.get("net_sha256"))
+            self.assertTrue(meta.get("generation"))
+            p.name = "第一版"
+            p.save(d)
+            p.name = "第二版"
+            p.save(d)
+            self.assertTrue((d / "net.json.bak").exists())
+            self.assertTrue((d / "project.json.bak").exists())
+            (d / "net.json").write_text("corrupt", encoding="utf-8")
+            with self.assertLogs("pfbench.core", level="WARNING"):
+                q = Project.load(d)
+            self.assertEqual(q.name, "第一版")
+            self.assertTrue(any(x.name.startswith("net.json.corrupt-") for x in d.iterdir()))
+
+    def test_project_v1_metadata_loads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "proj"
+            p = Project.load(WORKSPACE / "示例工程 - IEEE 9 节点")
+            p.save(d)
+            meta = json.loads((d / "project.json").read_text(encoding="utf-8"))
+            for key in ("schema_version", "net_sha256", "generation"):
+                meta.pop(key, None)
+            (d / "project.json").write_text(
+                json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            q = Project.load(d)
+            self.assertEqual(q.name, "示例工程 - IEEE 9 节点")
+
+    def test_project_save_rolls_back_on_replace_failure(self):
+        import pfbench.core as core
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "proj"
+            p = Project.load(WORKSPACE / "示例工程 - IEEE 9 节点")
+            p.name = "原始"
+            p.save(d)
+            original = core.os.replace
+            failed = {"once": False}
+
+            def flaky(src, dst):
+                if Path(dst) == d / "project.json" and not failed["once"]:
+                    failed["once"] = True
+                    raise OSError("injected replace failure")
+                return original(src, dst)
+
+            p.name = "不应提交"
+            with mock.patch("pfbench.core.os.replace", side_effect=flaky):
+                with self.assertLogs("pfbench.core", level="ERROR"):
+                    with self.assertRaises(ProjectSaveError):
+                        p.save(d)
+            self.assertEqual(Project.load(d).name, "原始")
 
     def test_all_maintenance_entry_validation(self):
         entries = [
@@ -248,6 +307,73 @@ class EngineeringTest(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(bad, timeout=5)
                 self.assertEqual(ctx.exception.code, 401)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_tls_log_receiver_roundtrip(self):
+        import datetime as dt
+        import ipaddress
+        import logging
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.x509.oid import NameOID
+        from pfbench.logging_utils import RemoteLogHandler
+        from tools.log_receiver import make_server, wrap_tls
+
+        with tempfile.TemporaryDirectory() as tmp:
+            now = dt.datetime.now(dt.timezone.utc)
+            ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+            ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test CA")])
+            ca_cert = (x509.CertificateBuilder()
+                       .subject_name(ca_name).issuer_name(ca_name)
+                       .public_key(ca_key.public_key())
+                       .serial_number(x509.random_serial_number())
+                       .not_valid_before(now - dt.timedelta(days=1))
+                       .not_valid_after(now + dt.timedelta(days=30))
+                       .add_extension(x509.BasicConstraints(ca=True, path_length=None),
+                                      critical=True)
+                       .sign(ca_key, hashes.SHA256()))
+            leaf_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+            leaf_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+            leaf_cert = (x509.CertificateBuilder()
+                         .subject_name(leaf_name).issuer_name(ca_name)
+                         .public_key(leaf_key.public_key())
+                         .serial_number(x509.random_serial_number())
+                         .not_valid_before(now - dt.timedelta(days=1))
+                         .not_valid_after(now + dt.timedelta(days=30))
+                         .add_extension(x509.SubjectAlternativeName([
+                             x509.DNSName("localhost"),
+                             x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+                             critical=False)
+                         .sign(ca_key, hashes.SHA256()))
+            ca_path = Path(tmp) / "ca.crt"
+            cert_path = Path(tmp) / "server.crt"
+            key_path = Path(tmp) / "server.key"
+            ca_path.write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
+            cert_path.write_bytes(leaf_cert.public_bytes(serialization.Encoding.PEM))
+            key_path.write_bytes(leaf_key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                serialization.NoEncryption()))
+            srv = make_server("127.0.0.1", 0, "tok", Path(tmp) / "ingest.jsonl")
+            wrap_tls(srv, cert_path, key_path)
+            thread = threading.Thread(target=srv.serve_forever, daemon=True)
+            thread.start()
+            try:
+                handler = RemoteLogHandler(
+                    f"https://127.0.0.1:{srv.server_address[1]}/ingest",
+                    token="tok", ca_file=str(ca_path))
+                log = logging.getLogger("pfbench.tls_test")
+                log.handlers = [handler]
+                log.propagate = False
+                log.setLevel(logging.INFO)
+                log.info("tls receiver test", extra={"event": "tls_receiver_test"})
+                handler.flush()
+                handler.close()
+                self.assertTrue((Path(tmp) / "ingest.jsonl").exists())
+                line = (Path(tmp) / "ingest.jsonl").read_text(encoding="utf-8").strip()
+                self.assertEqual(json.loads(line)["event"], "tls_receiver_test")
             finally:
                 srv.shutdown()
                 srv.server_close()

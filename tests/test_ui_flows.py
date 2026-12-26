@@ -2,9 +2,10 @@
 """界面流程回归：打开工程、运行潮流、切换短路并运行。"""
 import os
 import sys
+from pathlib import Path
 import unittest
 
-BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
+BASE = os.environ.get("PF_BASE", str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, BASE)
 from streamlit.testing.v1 import AppTest
 

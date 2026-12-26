@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import math
+import os
+import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,9 +30,143 @@ class ProjectSaveError(RuntimeError):
 import pandapower as pp
 
 from .labels import SCHEMAS, ELEMENT_LABELS
+from .paths import WORKSPACE_DIR
 
-WORKSPACE = Path(__file__).resolve().parents[1] / "workspace"
+WORKSPACE = WORKSPACE_DIR
 WORKSPACE.mkdir(parents=True, exist_ok=True)
+
+PROJECT_SCHEMA_VERSION = 2
+_PROJECT_FILE = "project.json"
+_NET_FILE = "net.json"
+_PROJECT_BACKUP = "project.json.bak"
+_NET_BACKUP = "net.json.bak"
+_PENDING_MARKER = ".save.pending"
+_SAVE_LOCK = threading.Lock()
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _write_synced(path: Path, data: bytes) -> None:
+    with open(path, "wb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        _write_synced(tmp, data)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    _atomic_write_bytes(path, text.encode("utf-8"))
+
+
+def _backup_file_if_exists(src: Path, dst: Path) -> bool:
+    if not src.exists():
+        return False
+    _atomic_write_bytes(dst, src.read_bytes())
+    return True
+
+
+def _migrate_project_meta(meta: dict) -> dict:
+    out = dict(meta)
+    try:
+        version = int(out.get("schema_version", 1) or 1)
+    except Exception:
+        version = 1
+    if version > PROJECT_SCHEMA_VERSION:
+        raise ValueError(
+            f"工程 schema_version={version} 高于当前支持版本 {PROJECT_SCHEMA_VERSION}")
+    # v1 -> v2：读取逻辑兼容旧字段，新保存会写入 schema_version、net_sha256、generation。
+    out["schema_version"] = PROJECT_SCHEMA_VERSION
+    return out
+
+
+def _load_project_files(path: Path, project_name: str = _PROJECT_FILE,
+                        net_name: str = _NET_FILE) -> dict:
+    meta = json.loads((path / project_name).read_text(encoding="utf-8"))
+    meta = _migrate_project_meta(meta)
+    net_text = (path / net_name).read_text(encoding="utf-8")
+    expected = meta.get("net_sha256")
+    if expected and _sha256_text(net_text) != str(expected):
+        raise ValueError("net.json 校验和不匹配")
+    net = pp.from_json(str(path / net_name))
+    ensure_sc_params(net)
+    cases = meta.get("cases") or [dict(DEFAULT_CASE)]
+    try:
+        active = int(meta.get("active_case", 0))
+    except Exception:
+        active = 0
+    active = max(0, min(active, len(cases) - 1))
+    return {"name": meta.get("name", path.name), "net": net, "cases": cases,
+            "active_case": active, "created": meta.get("created", ""),
+            "description": meta.get("description", "")}
+
+
+def _recover_pending(path: Path) -> None:
+    marker = path / _PENDING_MARKER
+    if not marker.exists():
+        return
+    try:
+        info = json.loads(marker.read_text(encoding="utf-8"))
+    except Exception:
+        info = {}
+    meta = {}
+    meta_path = path / _PROJECT_FILE
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            meta = {}
+    if info.get("generation") and meta.get("generation") == info.get("generation"):
+        marker.unlink(missing_ok=True)
+        return
+    net_bak = path / _NET_BACKUP
+    project_bak = path / _PROJECT_BACKUP
+    if net_bak.exists() and project_bak.exists():
+        os.replace(net_bak, path / _NET_FILE)
+        os.replace(project_bak, meta_path)
+        marker.unlink(missing_ok=True)
+        _LOGGER.warning("检测到未完成保存，已从备份恢复工程：%s", path,
+                        extra={"event": "project_recovered", "path": str(path)})
+        return
+    marker.unlink(missing_ok=True)
+    _LOGGER.warning("检测到未完成保存但缺少完整备份：%s", path,
+                    extra={"event": "project_recovery_unavailable", "path": str(path)})
+
+
+def _restore_backup(path: Path) -> bool:
+    net_bak = path / _NET_BACKUP
+    project_bak = path / _PROJECT_BACKUP
+    if not (net_bak.exists() and project_bak.exists()):
+        return False
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for name in (_NET_FILE, _PROJECT_FILE):
+        current = path / name
+        if current.exists():
+            try:
+                os.replace(current, path / f"{name}.corrupt-{stamp}")
+            except Exception:
+                pass
+    _atomic_write_bytes(path / _NET_FILE, net_bak.read_bytes())
+    _atomic_write_bytes(path / _PROJECT_FILE, project_bak.read_bytes())
+    _LOGGER.warning("当前工程文件损坏，已从备份恢复：%s", path,
+                    extra={"event": "project_restored_from_backup", "path": str(path)})
+    return True
+
 
 DEFAULT_CASE: dict[str, Any] = {
     "name": "默认算例",
@@ -434,37 +572,103 @@ class Project:
         path = Path(path) if path else self.path
         if path is None:
             raise ProjectSaveError("未指定工程保存路径")
-        try:
-            path = path.with_suffix("") if path.suffix == ".json" else path
-            path.mkdir(parents=True, exist_ok=True)
-            net_clean = copy.deepcopy(self.net)
-            for key in [k for k in list(net_clean.keys()) if k.startswith("res_")]:
-                del net_clean[key]
-            net_json = pp.to_json(net_clean)
-            (path / "net.json").write_text(net_json, encoding="utf-8")
-            meta = {
-                "name": self.name, "created": self.created, "description": self.description,
-                "cases": self.cases, "active_case": self.active_case,
-            }
-            (path / "project.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-            self.path = path
-            return path
-        except Exception as exc:  # noqa: BLE001
-            _LOGGER.exception("保存工程失败：%s", path,
-                              extra={"event": "project_save_failed", "path": str(path)})
-            raise ProjectSaveError(f"保存工程失败（{path.name}）：{exc}") from exc
+        path = path.with_suffix("") if path.suffix == ".json" else path
+        net_path = path / _NET_FILE
+        project_path = path / _PROJECT_FILE
+        net_tmp = None
+        proj_tmp = None
+        with _SAVE_LOCK:
+            try:
+                path.mkdir(parents=True, exist_ok=True)
+                _recover_pending(path)
+                net_clean = copy.deepcopy(self.net)
+                for key in [k for k in list(net_clean.keys()) if k.startswith("res_")]:
+                    del net_clean[key]
+                net_text = pp.to_json(net_clean)
+                generation = uuid.uuid4().hex
+                meta = {
+                    "name": self.name, "created": self.created,
+                    "description": self.description, "cases": self.cases,
+                    "active_case": self.active_case,
+                    "schema_version": PROJECT_SCHEMA_VERSION,
+                    "net_sha256": _sha256_text(net_text),
+                    "generation": generation,
+                }
+                meta_text = json.dumps(meta, ensure_ascii=False, indent=2)
+
+                net_tmp = path / f".net.json.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+                proj_tmp = path / f".project.json.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+                _write_synced(net_tmp, net_text.encode("utf-8"))
+                _write_synced(proj_tmp, meta_text.encode("utf-8"))
+
+                old_net = net_path.exists()
+                old_project = project_path.exists()
+                if old_net:
+                    _backup_file_if_exists(net_path, path / _NET_BACKUP)
+                if old_project:
+                    _backup_file_if_exists(project_path, path / _PROJECT_BACKUP)
+
+                marker = path / _PENDING_MARKER
+                _atomic_write_text(marker, json.dumps({
+                    "generation": generation, "old_net": old_net,
+                    "old_project": old_project,
+                }))
+                try:
+                    os.replace(net_tmp, net_path)
+                    os.replace(proj_tmp, project_path)
+                except Exception:
+                    # 回滚到保存前的文件；若回滚失败则保留 pending 标记，供下次加载恢复。
+                    rollback_ok = True
+                    try:
+                        if old_net and (path / _NET_BACKUP).exists():
+                            os.replace(path / _NET_BACKUP, net_path)
+                        elif not old_net and net_path.exists():
+                            net_path.unlink()
+                        if old_project and (path / _PROJECT_BACKUP).exists():
+                            os.replace(path / _PROJECT_BACKUP, project_path)
+                        elif not old_project and project_path.exists():
+                            project_path.unlink()
+                    except Exception:
+                        rollback_ok = False
+                    if rollback_ok:
+                        try:
+                            marker.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                    raise
+                try:
+                    (path / _PENDING_MARKER).unlink(missing_ok=True)
+                except OSError:
+                    _LOGGER.warning("保存已完成但清理 pending 标记失败：%s", path,
+                                    extra={"event": "project_save_marker_cleanup_failed",
+                                           "path": str(path)})
+                self.path = path
+                return path
+            except Exception as exc:  # noqa: BLE001
+                _LOGGER.exception("保存工程失败：%s", path,
+                                  extra={"event": "project_save_failed", "path": str(path)})
+                raise ProjectSaveError(f"保存工程失败（{path.name}）：{exc}") from exc
+            finally:
+                for tmp in (net_tmp, proj_tmp):
+                    if tmp is not None:
+                        try:
+                            if tmp.exists():
+                                tmp.unlink()
+                        except OSError:
+                            pass
 
     @classmethod
     def load(cls, path: Path) -> "Project":
         path = Path(path)
         try:
-            meta = json.loads((path / "project.json").read_text(encoding="utf-8"))
-            net = pp.from_json(str(path / "net.json"))
-            ensure_sc_params(net)
-            return cls(name=meta.get("name", path.name), net=net, cases=meta.get("cases") or [dict(DEFAULT_CASE)],
-                       active_case=int(meta.get("active_case", 0)), path=path,
-                       created=meta.get("created", ""), description=meta.get("description", ""))
+            _recover_pending(path)
+            return cls(**_load_project_files(path), path=path)
         except Exception as exc:  # noqa: BLE001
+            try:
+                if _restore_backup(path):
+                    return cls(**_load_project_files(path), path=path)
+            except Exception as backup_exc:
+                exc = backup_exc
             _LOGGER.exception("打开工程失败：%s", path,
                               extra={"event": "project_load_failed", "path": str(path)})
             raise ProjectLoadError(f"打开工程失败（{path.name}）：{exc}") from exc

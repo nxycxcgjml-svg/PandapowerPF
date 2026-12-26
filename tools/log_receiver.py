@@ -9,6 +9,7 @@ import argparse
 import hmac
 import json
 import os
+import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -114,9 +115,17 @@ def make_server(host: str, port: int, token: str, log_file: str | Path,
     return server
 
 
+def wrap_tls(server, certfile: str | Path, keyfile: str | Path | None = None):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certfile=str(certfile),
+                            keyfile=str(keyfile) if keyfile else str(certfile))
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    return server
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="PFBench centralized JSON log receiver")
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9500)
     parser.add_argument("--log-file", default="/data/ingest.jsonl")
     parser.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
@@ -125,6 +134,8 @@ def main() -> int:
                         help="Bearer token; defaults to PFBENCH_LOG_TOKEN")
     parser.add_argument("--token-file", default=None,
                         help="Read token from this file when --token/PFBENCH_LOG_TOKEN is absent")
+    parser.add_argument("--certfile", default=None, help="PEM server certificate for HTTPS")
+    parser.add_argument("--keyfile", default=None, help="PEM private key for HTTPS")
     args = parser.parse_args()
     token = args.token or os.environ.get("PFBENCH_LOG_TOKEN")
     if not token and args.token_file:
@@ -133,7 +144,11 @@ def main() -> int:
         raise SystemExit("missing token: pass --token or set PFBENCH_LOG_TOKEN")
     server = make_server(args.host, args.port, token, args.log_file,
                          max_bytes=args.max_bytes, backups=args.backups)
-    print(f"PFBench log receiver listening on {args.host}:{args.port} -> {args.log_file}",
+    scheme = "http"
+    if args.certfile:
+        wrap_tls(server, args.certfile, args.keyfile)
+        scheme = "https"
+    print(f"PFBench log receiver listening on {scheme}://{args.host}:{args.port} -> {args.log_file}",
           flush=True)
     try:
         server.serve_forever()

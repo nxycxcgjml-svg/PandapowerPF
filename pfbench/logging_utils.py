@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import queue
+import ssl
 import threading
 import urllib.request
 import uuid
@@ -15,11 +16,14 @@ from contextlib import contextmanager
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from urllib.parse import urlparse
+
+from .paths import OUTPUT_DIR
 
 LOGGER_NAME = "pfbench"
 _REQUEST_ID: contextvars.ContextVar = contextvars.ContextVar("pfbench_request_id", default=None)
-_DEFAULT_LOG = Path(__file__).resolve().parent.parent / "output" / "logs" / "pfbench.log"
-_DEFAULT_STRUCTURED_LOG = Path(__file__).resolve().parent.parent / "output" / "logs" / "pfbench.jsonl"
+_DEFAULT_LOG = OUTPUT_DIR / "logs" / "pfbench.log"
+_DEFAULT_STRUCTURED_LOG = OUTPUT_DIR / "logs" / "pfbench.jsonl"
 
 
 def _default_log_file() -> str:
@@ -120,11 +124,15 @@ class RemoteLogHandler(logging.Handler):
     """异步 HTTP 日志采集：将 JSON 日志 POST 到集中日志服务。"""
 
     def __init__(self, url: str, token: str | None = None,
-                 timeout: float = 1.5, max_queue: int = 1000):
+                 timeout: float = 1.5, max_queue: int = 1000,
+                 ca_file: str | None = None):
         super().__init__()
         self.url = str(url)
+        if urlparse(self.url).scheme.lower() not in ("http", "https"):
+            raise ValueError("remote log URL must use http or https")
         self.token = token
         self.timeout = float(timeout)
+        self.ssl_context = ssl.create_default_context(cafile=ca_file) if ca_file else None
         self._queue: queue.Queue = queue.Queue(maxsize=int(max_queue))
         self._stop = object()
         self._closed = False
@@ -157,7 +165,11 @@ class RemoteLogHandler(logging.Handler):
                     headers["Authorization"] = f"Bearer {self.token}"
                 req = urllib.request.Request(self.url, data=item.encode("utf-8"),
                                              headers=headers, method="POST")
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                kwargs = {"timeout": self.timeout}
+                if self.ssl_context is not None:
+                    kwargs["context"] = self.ssl_context
+                # 方案已在 __init__ 中校验为 http/https。
+                with urllib.request.urlopen(req, **kwargs) as resp:  # nosec B310
                     resp.read()
             except Exception:
                 pass
@@ -189,6 +201,7 @@ def setup_logging(level=logging.INFO, log_file: str | None = None,
                   structured_log_file: str | None = None,
                   remote_log_url: str | None = None,
                   remote_log_token: str | None = None,
+                  remote_log_ca: str | None = None,
                   force: bool = False) -> logging.Logger:
     """初始化 pfbench 日志；重复调用幂等，force=True 时重建处理器。"""
     logger = logging.getLogger(LOGGER_NAME)
@@ -233,16 +246,20 @@ def setup_logging(level=logging.INFO, log_file: str | None = None,
         logger._pfbench_structured_file = None
     remote_url = remote_log_url or os.environ.get("PFBENCH_REMOTE_LOG_URL")
     remote_token = remote_log_token or os.environ.get("PFBENCH_REMOTE_LOG_TOKEN")
+    remote_ca = remote_log_ca or os.environ.get("PFBENCH_REMOTE_LOG_CA")
     if remote_url:
         try:
-            rh = RemoteLogHandler(remote_url, remote_token)
+            rh = RemoteLogHandler(remote_url, remote_token, ca_file=remote_ca)
             rh.setLevel(level)
             logger.addHandler(rh)
             logger._pfbench_remote_url = remote_url
+            logger._pfbench_remote_ca = remote_ca
         except Exception:
             logger._pfbench_remote_url = None
+            logger._pfbench_remote_ca = None
     else:
         logger._pfbench_remote_url = None
+        logger._pfbench_remote_ca = None
     logger._pfbench_configured = True
     return logger
 
@@ -261,6 +278,10 @@ def get_structured_log_file() -> str | None:
 
 def get_remote_log_url() -> str | None:
     return getattr(logging.getLogger(LOGGER_NAME), "_pfbench_remote_url", None)
+
+
+def get_remote_log_ca() -> str | None:
+    return getattr(logging.getLogger(LOGGER_NAME), "_pfbench_remote_ca", None)
 
 
 def log_event(name: str, level, event: str, message: str, **fields) -> None:
@@ -330,6 +351,6 @@ def search_logs(query: str | None = None, level=None, logger: str | None = None,
 
 __all__ = ["LOGGER_NAME", "JsonFormatter", "TextFormatter", "RemoteLogHandler",
            "setup_logging", "get_logger", "get_log_file", "get_structured_log_file",
-           "get_remote_log_url", "log_event", "search_logs", "get_request_id",
+           "get_remote_log_url", "get_remote_log_ca", "log_event", "search_logs", "get_request_id",
            "set_request_id", "new_request_id", "clear_request_id",
            "request_scope", "with_request_id"]

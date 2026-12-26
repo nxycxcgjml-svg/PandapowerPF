@@ -17,7 +17,7 @@ from ui.formatting import num_fmt
 _LOGGER = logging.getLogger("pfbench.ui")
 
 
-def render_advanced_panel(p, case, ss):
+def render_advanced_panel(p, case, ss, output_dir):
     sub = st.tabs(["时序仿真（8760h）", "N-1 扫描", "保护配合", "结果对比", "优化调度", "电压协调"])
 
     # ---------------- 时序
@@ -334,7 +334,7 @@ def render_advanced_panel(p, case, ss):
                                                        step_hours=step_o,
                                                        terminal_soc=term_soc,
                                                        want_dual=bool(dual_ck or cert_ck),
-                                                       cert_path=(r"D:\PandapowerPF\output\sdp_dual_cert.json" if cert_ck else None))
+                                                       cert_path=(str(Path(output_dir) / "sdp_dual_cert.json") if cert_ck else None))
             st.rerun()
         if c_s3.button("多场景 SOCP 机会", key="opt_msocp"):
             sc_s = optimize.make_scenarios(prof_opt.iloc[:dur], n=max(2, int(n_sc)))
@@ -383,7 +383,7 @@ def render_advanced_panel(p, case, ss):
             solver_adapter.reset_solver_policy(project=getattr(p, "name", ""),
                                                case=case.get("name"))
             st.rerun()
-        pol_path = st.text_input("策略导出/导入路径", value=r"D:\PandapowerPF\output\solver_policy_export.json", key="pol_path")
+        pol_path = st.text_input("策略导出/导入路径", value=str(Path(output_dir) / "solver_policy_export.json"), key="pol_path")
         pol_imode = st.selectbox("导入模式", ["replace", "merge", "conflict"], key="pol_imode")
         pe1, pe2 = st.columns(2)
         if pe1.button("导出求解器策略", key="pol_export"):

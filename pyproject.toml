@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pfbench"
+dynamic = ["version"]
+description = "PFBench: a local, scriptable power-system analysis workbench built on pandapower"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "PFBench contributors" }]
+keywords = ["power systems", "load flow", "short circuit", "optimization", "pandapower"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering",
+]
+dependencies = [
+  "numpy==2.4.6",
+  "pandas==2.3.3",
+  "scipy==1.18.1",
+  "pandapower==3.5.6",
+  "streamlit==1.68.0",
+  "cvxpy==1.9.4",
+  "cryptography==51.0.1",
+  "matplotlib==3.11.2",
+  "networkx==3.7",
+  "openpyxl==3.1.5",
+  "pyyaml==6.0.5",
+]
+
+[project.optional-dependencies]
+test = ["coverage>=7.0"]
+
+[project.urls]
+Repository = "https://github.com/nxycxcgjml-svg/PandapowerPF"
+
+[project.scripts]
+pfbench = "pfbench.cli:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["pfbench*", "ui*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "pfbench.__version__" }

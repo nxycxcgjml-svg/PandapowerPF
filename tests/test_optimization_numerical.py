@@ -2,9 +2,10 @@
 """优化与概率规划数值回归：储能 LP、SOCP、SDP、MISOCP 机会约束。"""
 import os
 import sys
+from pathlib import Path
 import unittest
 
-BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
+BASE = os.environ.get("PF_BASE", str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, BASE)
 from pfbench.core import Project, WORKSPACE
 from pfbench import timeseries, optimize, peaks, socp

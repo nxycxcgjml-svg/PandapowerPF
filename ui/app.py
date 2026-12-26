@@ -20,6 +20,7 @@ from pfbench import (APP_NAME, __version__, compare, diagram, engine, geo, io_fo
 from pfbench.core import (DEFAULT_CASE, WORKSPACE, Project, ProjectLoadError,  # noqa: E402
                           ProjectSaveError, list_projects, safe_name, validate_tables, build_net)
 from pfbench.logging_utils import new_request_id, setup_logging  # noqa: E402
+from pfbench.paths import OUTPUT_DIR  # noqa: E402
 from pfbench.labels import CALC_LABELS, ELEMENT_LABELS, SCHEMAS  # noqa: E402
 from ui.parsers import (_parse_list,
                        _parse_crew_hours,
@@ -46,7 +47,7 @@ from ui.io_panel import render_io_panel
 from ui.log_panel import render_log_panel
 from ui.advanced_panel import render_advanced_panel
 
-OUTPUT = ROOT / "output"
+OUTPUT = OUTPUT_DIR
 OUTPUT.mkdir(parents=True, exist_ok=True)
 setup_logging()
 new_request_id("ui")
@@ -486,7 +487,7 @@ with tabs[5]:
 
 # ----------------------------------------------------------------------------- 高级分析
 with tabs[7]:
-    render_advanced_panel(p, case, ss)
+    render_advanced_panel(p, case, ss, OUTPUT)
 
 # ----------------------------------------------------------------------------- 导入导出
 with tabs[8]:

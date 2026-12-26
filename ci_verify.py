@@ -18,7 +18,7 @@ import yaml
 
 
 def main() -> int:
-    base = Path(os.environ.get("PF_BASE", r"D:\PandapowerPF"))
+    base = Path(os.environ.get("PF_BASE", str(Path(__file__).resolve().parent)))
     wf_path = base / ".github" / "workflows" / "regression.yml"
     with open(wf_path, "r", encoding="utf-8") as fh:
         workflow = yaml.safe_load(fh)

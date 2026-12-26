@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 
-BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
+BASE = os.environ.get("PF_BASE", str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, BASE)
 import ci_tests
 import yaml
@@ -36,6 +36,38 @@ class CIWorkflowTest(unittest.TestCase):
         job = next(iter(data["jobs"].values()))
         runs = [s.get("run", "") for s in job["steps"]]
         self.assertTrue(any("ci_tests.py --group" in r for r in runs))
+
+    def test_workflow_governance(self):
+        data = self._workflow()
+        self.assertEqual(data.get("permissions", {}).get("contents"), "read")
+        for job in data["jobs"].values():
+            for step in job.get("steps", []):
+                uses = step.get("uses")
+                if uses and "@" in uses:
+                    ref = uses.split("@", 1)[1]
+                    self.assertRegex(ref, r"^[0-9a-f]{40}$")
+        self.assertIn("security", data["jobs"])
+        security_runs = "\n".join(
+            s.get("run", "") for s in data["jobs"]["security"].get("steps", []))
+        self.assertIn("pip_audit", security_runs)
+        self.assertIn("bandit", security_runs)
+
+    def test_release_workflow_governance(self):
+        path = Path(BASE) / ".github" / "workflows" / "release.yml"
+        with open(path, "r", encoding="utf-8") as fh:
+            data = yaml.safe_load(fh)
+        triggers = data.get("on") or data.get(True) or {}
+        self.assertIn("v*", triggers["push"]["tags"])
+        job = next(iter(data["jobs"].values()))
+        self.assertEqual(job["permissions"]["contents"], "write")
+        for step in job.get("steps", []):
+            uses = step.get("uses")
+            if uses and "@" in uses:
+                ref = uses.split("@", 1)[1]
+                self.assertRegex(ref, r"^[0-9a-f]{40}$")
+        runs = "\n".join(s.get("run", "") for s in job["steps"])
+        self.assertIn("python -m build", runs)
+        self.assertIn("gh release create", runs)
 
 
 if __name__ == "__main__":

@@ -2,9 +2,10 @@
 """基础计算数值回归：潮流、短路、时序、N-1、保护配合。"""
 import os
 import sys
+from pathlib import Path
 import unittest
 
-BASE = os.environ.get("PF_BASE", r"D:\PandapowerPF")
+BASE = os.environ.get("PF_BASE", str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, BASE)
 from pfbench.core import Project, WORKSPACE
 from pfbench import engine, timeseries, n1, protection
