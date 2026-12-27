@@ -513,11 +513,15 @@ class EngineeringTest(unittest.TestCase):
     def test_pillow_imagemath_runtime_guard(self):
         from pfbench.runtime_guard import runtime_guard_status
 
-        self.assertTrue(runtime_guard_status()["pillow_imagemath_disabled"])
+        status = runtime_guard_status()
+        self.assertTrue(status["pillow_imagemath_disabled"])
+        self.assertTrue(status["patched_entry_points"])
         from PIL import ImageMath
 
         with self.assertRaises(RuntimeError):
             ImageMath.lambda_eval("a")
+        with self.assertRaises(RuntimeError):
+            ImageMath.unsafe_eval("a")
 
     def test_auth_user_store_and_roles(self):
         from pfbench import auth
@@ -542,12 +546,68 @@ class EngineeringTest(unittest.TestCase):
                 auth.set_role("viewer", "operator")
                 self.assertEqual(auth.authenticate("viewer", "newpassword123")["role"], "operator")
                 self.assertTrue((Path(tmp) / "users.json").exists())
+                _user = auth.get_user("viewer")
+                self.assertIsNotNone(_user)
+                _version = _user["session_version"]
+                auth.set_password("viewer", "another-password")
+                self.assertNotEqual(auth.get_user("viewer")["session_version"], _version)
+                with self.assertRaises(ValueError):
+                    auth.create_user("admin", "newpassword123", role="viewer", overwrite=True)
         finally:
             for k, v in old.items():
                 if v is None:
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+    def test_auth_corrupt_store_is_not_overwritten(self):
+        from pfbench import auth
+
+        old = {k: os.environ.get(k) for k in ("PFBENCH_AUTH_REQUIRED", "PFBENCH_USERS_FILE")}
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "users.json"
+                path.write_text("{not valid json", encoding="utf-8")
+                os.environ["PFBENCH_USERS_FILE"] = str(path)
+                with self.assertRaises(auth.AuthStoreError):
+                    auth.load_users()
+                with self.assertRaises(auth.AuthStoreError):
+                    auth.create_user("someone", "password123", role="operator")
+                self.assertEqual(path.read_text(encoding="utf-8"), "{not valid json")
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_safe_and_unique_project_names(self):
+        from pfbench.core import safe_name, unique_project_name
+
+        self.assertEqual(safe_name(".."), "未命名工程")
+        self.assertEqual(safe_name("."), "未命名工程")
+        self.assertEqual(safe_name("CON"), "_CON")
+        self.assertEqual(safe_name("A/B"), "AB")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Demo").mkdir()
+            (root / "Demo" / "project.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(unique_project_name("Demo", root), "Demo (2)")
+            self.assertEqual(unique_project_name("..", root), "未命名工程")
+
+    def test_csv_import_metadata_helper(self):
+        from pfbench.core import Project
+        from ui.io_panel import _apply_import_meta
+
+        project = Project.create("Imported")
+        _apply_import_meta(project, {
+            "description": "desc",
+            "cases": [{"name": "A"}, {"name": "B"}],
+            "active_case": 1,
+        })
+        self.assertEqual(project.description, "desc")
+        self.assertEqual([c["name"] for c in project.cases], ["A", "B"])
+        self.assertEqual(project.active_case, 1)
 
     def test_logging_writes_file(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -13,11 +13,54 @@ from pfbench.core import (WORKSPACE, Project, ProjectLoadError, ProjectSaveError
 
 _LOGGER = logging.getLogger("pfbench.ui")
 
+_RESULT_STATE_KEYS = (
+    "result", "summary", "diagram", "ts_result", "n1_result", "prot_result",
+    "cmp_result", "opt_result", "eco_result", "avc_result", "pareto",
+    "pareto_eps", "avc_ts", "opf_result", "socp_result", "socp_verify",
+    "adapter_test", "policy_replay_result", "geo_path", "geojson_path",
+    "csv_zip", "json_path", "xlsx_path", "html_path", "maint_plan",
+    "_new_pass_once", "flash",
+)
+
+
+def reset_result_state() -> None:
+    """Invalidate all calculation, advanced-analysis, and artifact state."""
+    for key in _RESULT_STATE_KEYS:
+        st.session_state[key] = None
+
+
+def reset_workspace_state() -> None:
+    """Clear project-scoped state (used on logout)."""
+    reset_result_state()
+    for key in ("project", "path", "tables", "dirty"):
+        st.session_state.pop(key, None)
+    st.session_state["_pending_project_select"] = "__CLEAR__"
+    st.session_state.pop("_pending_case_select", None)
+
+
+
+
+def _authenticated_or_local() -> bool:
+    try:
+        from pfbench import auth
+        if auth.auth_required():
+            return bool(st.session_state.get("_pfbench_user"))
+    except Exception:
+        pass
+    return True
 
 
 def can_edit() -> bool:
+    if not _authenticated_or_local():
+        return False
     role = st.session_state.get("_pfbench_role")
     return role in (None, "admin", "operator")
+
+
+def is_admin() -> bool:
+    if not _authenticated_or_local():
+        return False
+    return st.session_state.get("_pfbench_role") in (None, "admin")
 
 
 def _require_edit() -> bool:
@@ -63,8 +106,12 @@ def load_project(path: Path):
         _LOGGER.warning("界面打开工程失败：%s", exc)
         return False
     ss = st.session_state
+    reset_result_state()
     ss.project = p
     ss.path = Path(path)
+    ss["_pending_project_select"] = Path(path).name
+    ss["_pending_case_select"] = p.case.get("name", "默认算例")
+    ss.pop("_pending_delete_project", None)
     ss.tables = p.tables()
     ss.result = None
     ss.diagram = None
@@ -75,16 +122,34 @@ def load_project(path: Path):
 def create_project(name: str, template: str):
     if not _require_edit():
         return False
+    raw = str(name or "").strip()
+    if not raw or raw in (".", "..") or any(ch in raw for ch in '<>:"/\\|?*'):
+        st.error("工程名称无效：不能为空、不能是 . 或 ..，也不能包含路径或 Windows 保留字符。")
+        return False
+    clean = safe_name(raw)
+    try:
+        target = (WORKSPACE / clean).resolve()
+        workspace_root = WORKSPACE.resolve()
+        if target.parent != workspace_root:
+            st.error("工程名称解析后超出工作区目录，已拒绝。")
+            return False
+    except OSError:
+        st.error("工程名称无法解析。")
+        return False
+    if target.exists():
+        st.error(f"工程目录「{clean}」已存在，请换一个名称；已有工程不会被覆盖。")
+        return False
     net = templates.BUILDERS[template]()
     p = Project.create(name, net)
     try:
-        p.save(WORKSPACE / safe_name(name))
+        p.save(target)
     except ProjectSaveError as exc:
         st.error(str(exc))
         _LOGGER.warning("界面创建工程保存失败：%s", exc,
                         extra={"event": "ui_project_save_failed"})
         return False
-    load_project(p.path)
+    if not load_project(p.path):
+        return False
     st.session_state.result = None
     return True
 

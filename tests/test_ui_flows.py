@@ -38,6 +38,20 @@ class UIFlowTest(unittest.TestCase):
         self.assertIsNotNone(summary)
         self.assertLessEqual(abs(float(summary["网损(MW)"]) - 4.9547), 5e-3)
 
+    def test_welcome_demo_loads_and_runs_loadflow(self):
+        at = AppTest.from_file(os.path.join(BASE, "ui", "app.py"), default_timeout=600)
+        at.run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        demo = [b for b in at.button if "一键体验" in b.label]
+        self.assertTrue(demo, [b.label for b in at.button])
+        demo[0].click().run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        self.assertEqual(at.selectbox(key="sel_project").value, "示例工程 - IEEE 9 节点")
+        res = at.session_state["result"]
+        self.assertTrue(res["ok"], res.get("message"))
+        self.assertEqual(res["calc"], "loadflow")
+        self.assertTrue(any("运行当前算例" in b.label for b in at.button))
+
     def test_export_csv_and_json(self):
         at = self._app()
         self._open(at, "示例工程 - IEEE 9 节点")
@@ -106,12 +120,14 @@ class UIFlowTest(unittest.TestCase):
                 self.assertTrue(login)
                 login[0].click().run()
                 self.assertFalse(list(at.exception), [e.value for e in at.exception])
-                self.assertIsNotNone(at.selectbox(key="sel_project"))
+                self._open(at, "示例工程 - IEEE 9 节点")
+                self.assertTrue(any("保存当前工程求解器策略" in b.label for b in at.button))
                 logout = [b for b in at.button if b.label == "退出登录"]
                 self.assertTrue(logout)
                 logout[0].click().run()
                 self.assertFalse(list(at.exception), [e.value for e in at.exception])
                 self.assertIsNotNone(at.text_input(key="login_user"))
+                self.assertIsNone(at.session_state.get("project"))
         finally:
             for k, v in old.items():
                 if v is None:
@@ -145,12 +161,54 @@ class UIFlowTest(unittest.TestCase):
                 save = [b for b in at.button if "保存工程" in b.label]
                 self.assertTrue(save)
                 self.assertTrue(save[0].disabled)
+                self.assertFalse(any("求解器策略" in b.label for b in at.button))
         finally:
             for k, v in old.items():
                 if v is None:
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+    def test_create_project_rejects_existing_and_traversal_names(self):
+        at = self._app()
+        at.text_input(key="new_name").set_value("示例工程 - IEEE 9 节点")
+        btn = [b for b in at.button if b.label == "创建工程"]
+        self.assertTrue(btn)
+        btn[0].click().run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        self.assertTrue(any("已存在" in e.value for e in at.error))
+        at.text_input(key="new_name").set_value("..")
+        btn = [b for b in at.button if b.label == "创建工程"]
+        btn[0].click().run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        self.assertTrue(any("工程名称无效" in e.value for e in at.error))
+        self.assertIsNone(at.session_state.get("project"))
+
+    def test_delete_requires_confirmation_and_cancel(self):
+        at = self._app()
+        self._open(at, "示例工程 - IEEE 9 节点")
+        delete = [b for b in at.button if b.label == "删除"]
+        self.assertTrue(delete)
+        delete[0].click().run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        self.assertTrue(any("确认删除工程" in w.value for w in at.warning))
+        cancel = [b for b in at.button if b.label == "取消删除"]
+        self.assertTrue(cancel)
+        cancel[0].click().run()
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+        self.assertTrue((Path(BASE) / "workspace" / "示例工程 - IEEE 9 节点").exists())
+
+    def test_theme_helpers_escape_dynamic_html(self):
+        from ui.theme import hero, pill
+
+        markup = hero("<script>alert(1)</script>", "<b>subtitle</b>",
+                      pills=[("<img src=x>", "cyan")])
+        self.assertNotIn("<script>", markup)
+        self.assertIn("&lt;script&gt;", markup)
+        self.assertIn("&lt;img src=x&gt;", markup)
+        self.assertNotIn("<img", markup)
+        self.assertIn("&lt;b&gt;subtitle&lt;/b&gt;", markup)
+        self.assertIn("pf-pill", pill("x", "not-a-tone"))
 
     def test_switch_to_shortcircuit_and_run(self):
         at = self._app()

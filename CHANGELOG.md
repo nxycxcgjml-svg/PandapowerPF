@@ -3,6 +3,48 @@
 All notable changes to PFBench are documented here. The project follows
 [Semantic Versioning](https://semver.org/) and dates use ISO 8601.
 
+## [5.18.0] - 2026-12-27
+
+### Added
+
+- Dark electric-grid frontend: custom theme, branded login, welcome/onboarding
+  page, one-click IEEE 9 demo, project dashboard with workflow progress,
+  system metrics, run console, engineering snapshot and feature map.
+- Voltage/loading charts in the results tab and first-use [USER_GUIDE.md](docs/USER_GUIDE.md)
+  with screenshots.
+- Self-service password change, project delete confirmation, admin-only solver
+  policy/key controls, and safe policy import/export (filename-only export,
+  uploaded-file import).
+- ACL hardening helper (`tools/harden_acls.ps1`), auth-store lock/corruption
+  preservation, session revocation, and fail-closed auth-config validation.
+
+### Fixed
+
+- Project names can no longer escape the workspace (`..`), collide silently or
+  overwrite imported projects; CSV imports restore cases/active case and use
+  isolated temporary directories.
+- Stale results and artifacts are cleared on project/case/context changes and
+  logout; save/load failures no longer show success or rerun away errors;
+  calculation settings are preserved and applied consistently; save failures
+  roll back in-memory changes.
+- Viewer role cannot write solver policy/keys, import/export arbitrary policy
+  paths, edit the model grid, upload coordinates or persist project changes.
+- Auth config parse failures fail closed; role/password changes revoke active
+  sessions; auth file corruption is preserved and never overwritten.
+- Solver policy public defaults removed; DPAPI moved to machine scope for the
+  SYSTEM service; policy key-store encryption fails closed; signed policy
+  imports are verified; hardcoded policy history/report paths removed.
+- Watchdog now checks platform/receiver health, restarts after repeated health
+  failures, logs start exit codes, and the installer stops old user listeners.
+- Pillow ImageMath guard reports the actually patched entry points and covers
+  `unsafe_eval`; sidebar identity HTML is escaped.
+
+### Tests
+
+- 169 tests (including theme escaping, one-click demo, viewer/admin policy
+  visibility, delete confirmation, auth session versions/corruption, safe
+  names, CSV metadata, signed policy import rejection and the Pillow guard).
+
 ## [5.17.1] - 2026-12-27
 
 ### Changed

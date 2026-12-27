@@ -1,6 +1,6 @@
 # Known Limitations
 
-The following limits are known at release 5.17.1. They should be included in
+The following limits are known at release 5.18.0. They should be included in
 delivery acceptance decisions and not silently assumed as delivered features.
 
 ## Scope relative to DIgSILENT PowerFactory
@@ -29,6 +29,11 @@ every PowerFactory model, controller, protection device or study object.
   still keep independent backups of `workspace/`.
 - CGMES/CIM import depends on pandapower's CIM support and the supplied CIM XML
   files; coverage of every CIM profile/version is not guaranteed.
+- Calculation results are intentionally not persisted with a project; reopening
+  a project requires re-running the desired study. The UI shows the current
+  session's results only and warns/clears stale results when context changes.
+- Project names are normalized/sanitized and existing directories are never
+  overwritten; imports choose a unique name instead of replacing a project.
 
 ## Solver and optimization
 
@@ -66,10 +71,13 @@ every PowerFactory model, controller, protection device or study object.
 
 ## Documentation
 
-- The README describes user workflows and a concept mapping to PowerFactory;
-  a full per-function API reference and formal requirements traceability
-  matrix are not included.
+- The README and [USER_GUIDE.md](USER_GUIDE.md) describe user workflows and a
+  concept mapping to PowerFactory; a full per-function API reference and formal
+  requirements traceability matrix are not included.
 - The project license is MIT; third-party license obligations remain with the
   respective packages.
-- Overall branch coverage is now ~79% with a 75% CI gate; large UI branches
-  (`ui/advanced_panel.py`) and some solver branches remain less covered.
+- Overall branch coverage is now ~78% with a 75% CI gate; large UI branches
+  in `ui/advanced_panel.py` / `ui/maintenance_panel.py`, stateful
+  `solver_adapter.py` policy management and some solver branches remain less
+  covered. Module splitting is an ongoing maintainability task, not a
+  functional or security limitation.

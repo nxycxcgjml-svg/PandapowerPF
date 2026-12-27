@@ -12,6 +12,7 @@ import logging
 
 _LOGGER = logging.getLogger("pfbench.security")
 _IMAGE_MATH_DISABLED = False
+_IMAGE_MATH_PATCHED: list[str] = []
 _IMAGE_MATH_REASON = "disabled by PFBench runtime guard (CVE-2026-137940)"
 
 
@@ -23,15 +24,24 @@ def _blocked(*args, **kwargs):
 
 def install_runtime_guards() -> dict:
     """Install process-wide guards; safe to call repeatedly."""
-    global _IMAGE_MATH_DISABLED
+    global _IMAGE_MATH_DISABLED, _IMAGE_MATH_PATCHED
+    patched: list[str] = []
     try:
         from PIL import ImageMath
         for name in ("lambda_eval", "unsafe_eval", "eval"):
             if hasattr(ImageMath, name):
                 setattr(ImageMath, name, _blocked)
-        _IMAGE_MATH_DISABLED = True
-    except Exception:
+                patched.append(name)
+        _IMAGE_MATH_DISABLED = bool(patched)
+        _IMAGE_MATH_PATCHED = patched
+        if not patched:
+            _LOGGER.warning("Pillow ImageMath guard found no eval entry points to disable")
+        else:
+            _LOGGER.info("Pillow ImageMath guard disabled: %s", ", ".join(patched))
+    except Exception as exc:
         _IMAGE_MATH_DISABLED = False
+        _IMAGE_MATH_PATCHED = []
+        _LOGGER.warning("Pillow ImageMath runtime guard installation failed: %s", exc)
     return runtime_guard_status()
 
 
@@ -39,6 +49,7 @@ def runtime_guard_status() -> dict:
     return {
         "pillow_imagemath_disabled": _IMAGE_MATH_DISABLED,
         "reason": _IMAGE_MATH_REASON if _IMAGE_MATH_DISABLED else "",
+        "patched_entry_points": sorted(_IMAGE_MATH_PATCHED),
         "cve": "CVE-2026-137940",
     }
 

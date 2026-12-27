@@ -687,5 +687,24 @@ def list_projects() -> list[Path]:
 
 def safe_name(name: str) -> str:
     bad = '<>:"/\\|?*'
-    out = "".join(ch for ch in name if ch not in bad).strip()
-    return out or "未命名工程"
+    raw = str(name or "")
+    out = "".join(ch for ch in raw if ch not in bad).strip().rstrip(". ")
+    if out in ("", ".", ".."):
+        return "未命名工程"
+    reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                *(f"LPT{i}" for i in range(1, 10))}
+    if out.upper() in reserved:
+        out = "_" + out
+    return out
+
+
+def unique_project_name(name: str, parent: Path | None = None) -> str:
+    """Return a safe project name that does not collide under parent."""
+    parent = Path(parent) if parent is not None else WORKSPACE
+    base_name = safe_name(name)
+    candidate = base_name
+    counter = 2
+    while (parent / candidate).exists():
+        candidate = safe_name(f"{base_name} ({counter})")
+        counter += 1
+    return candidate

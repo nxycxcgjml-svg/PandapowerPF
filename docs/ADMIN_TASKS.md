@@ -8,13 +8,14 @@ administrator. Steps:
 
 1. Open **PowerShell as Administrator** (right-click -> Run as administrator;
    enter an administrator credential if UAC asks).
-2. Run:
+2. Go to the PFBench repository root and run:
 
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\PandapowerPF\tools\install_service_task.ps1
+   cd <PFBench 仓库目录>
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\install_service_task.ps1
    ```
 
-3. Check `D:\PandapowerPF\output\logs\install_task.log` for `OK`.
+3. Check `output\logs\install_task.log` for the final `OK` line.
 4. Verify:
 
    ```powershell
@@ -22,9 +23,11 @@ administrator. Steps:
    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "service_watchdog\.ps1" }
    ```
 
-The task starts at boot as SYSTEM, restarts the watchdog, and stops/restarts
-the UI or receiver only when their ports are missing. The old per-user
-`PFBench Services` login shortcut is removed by the installer.
+The task starts at boot as SYSTEM, restarts the watchdog, checks HTTP/service
+health and restarts the UI or receiver after port loss or two failed health
+checks. The installer stops old user-session listeners, removes the old
+per-user shortcut and runs `tools/harden_acls.ps1` so only the owner, SYSTEM
+and Administrators can modify the code or private key files.
 
 ## Multi-user administration
 

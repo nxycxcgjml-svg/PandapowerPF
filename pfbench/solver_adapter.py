@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
+import os
 
 import numpy as np
 
-from .paths import ROOT
+from .paths import OUTPUT_DIR, ROOT
 
 _LOGGER = logging.getLogger("pfbench.solver_adapter")
 
@@ -170,9 +171,9 @@ _POLICY_LOADED = False
 POLICY_SCHEMA_VERSION = 3
 _LOAD_INFO: dict = {}
 _MIGRATION_CHAIN: list = []
-MIGRATION_POLICY = {"unknown": "best_effort", "checksum_mismatch": "warn",
-                    "signature_failure": "warn"}
-POLICY_HMAC_KEY = "PowerFactoryPF-policy-key-2026"
+MIGRATION_POLICY = {"unknown": "best_effort", "checksum_mismatch": "reject",
+                    "signature_failure": "reject"}
+POLICY_HMAC_KEY = ""
 _POLICY_KEY_PATH = str(ROOT / "policy_key.json")
 _POLICY_KEYS: dict = {}
 
@@ -182,7 +183,7 @@ def _key_id_for(key: str) -> str:
     return hashlib.sha256(str(key).encode("utf-8")).hexdigest()[:8]
 
 
-POLICY_PASSPHRASE = "PF-policy-passphrase-2026"
+POLICY_PASSPHRASE = ""
 _POLICY_ENV_PATH = str(ROOT / "policy_env.json")
 
 
@@ -197,7 +198,7 @@ def _env_store_path() -> str:
 
 
 def _dpapi_protect(raw: bytes) -> bytes:
-    """用 Windows DPAPI（当前用户范围）加密数据。"""
+    """用 Windows DPAPI（本机范围）加密数据，供本机 SYSTEM 服务解密。"""
     import ctypes
     from ctypes import wintypes as wt
     class _BLOB(ctypes.Structure):
@@ -211,7 +212,7 @@ def _dpapi_protect(raw: bytes) -> bytes:
     bin_ = _BLOB(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
     bout = _BLOB()
     if not crypt32.CryptProtectData(ctypes.byref(bin_), "PF-policy-passphrase", None,
-                                    None, None, 0, ctypes.byref(bout)):
+                                    None, None, 0x4, ctypes.byref(bout)):
         raise OSError("CryptProtectData failed")
     try:
         return ctypes.string_at(bout.pbData, bout.cbData)
@@ -258,7 +259,10 @@ def _passphrase() -> str:
                 return _dpapi_unprotect(base64.b64decode(cfg["PF_POLICY_PASSPHRASE_DPAPI"])).decode("utf-8")
     except Exception:
         pass
-    return POLICY_PASSPHRASE
+    if POLICY_PASSPHRASE:
+        return POLICY_PASSPHRASE
+    _LOGGER.warning("策略密钥库口令未配置；请设置 PF_POLICY_PASSPHRASE 或初始化密钥库")
+    return ""
 
 
 def _fernet_for(passphrase: str, salt: bytes):
@@ -270,18 +274,21 @@ def _fernet_for(passphrase: str, salt: bytes):
 
 def _encrypt_store(obj: dict, passphrase: str | None = None) -> dict:
     import base64, hashlib, hmac, json, os
+    _pass = passphrase or _passphrase()
+    if not _pass:
+        raise ValueError("策略密钥库口令未配置；请先设置 PF_POLICY_PASSPHRASE 或轮换口令")
     raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
     try:
         from cryptography.fernet import Fernet  # noqa: F401
         salt = os.urandom(16)
-        token = _fernet_for(passphrase or _passphrase(), salt).encrypt(raw)
+        token = _fernet_for(_pass, salt).encrypt(raw)
         return {"v": 2, "aead": "fernet", "salt": base64.b64encode(salt).decode(),
                 "token": base64.b64encode(token).decode()}
     except Exception:
         pass
     # fallback：PBKDF2 流加密 + HMAC（无 cryptography 时）
     salt = os.urandom(16)
-    key = hashlib.pbkdf2_hmac("sha256", (passphrase or _passphrase()).encode("utf-8"), salt, 20000, dklen=64)
+    key = hashlib.pbkdf2_hmac("sha256", _pass.encode("utf-8"), salt, 20000, dklen=64)
     enc_key, mac_key = key[:32], key[32:]
     stream = b""
     cnt = 0
@@ -300,7 +307,7 @@ def _decrypt_store(blob: dict, passphrase: str | None = None) -> dict:
     if blob.get("aead") == "fernet":
         salt = base64.b64decode(blob["salt"])
         token = base64.b64decode(blob["token"])
-        return json.loads(_fernet_for(_passphrase(), salt).decrypt(token).decode("utf-8"))
+        return json.loads(_fernet_for(passphrase or _passphrase(), salt).decrypt(token).decode("utf-8"))
     salt = base64.b64decode(blob["salt"]); ct = base64.b64decode(blob["data"])
     tag = base64.b64decode(blob["tag"])
     key = hashlib.pbkdf2_hmac("sha256", (passphrase or _passphrase()).encode("utf-8"), salt, 20000, dklen=64)
@@ -334,7 +341,7 @@ def rotate_policy_key_passphrase(new_passphrase: str | None = None,
             blob = _dpapi_protect(newp.encode("utf-8"))
             with open(_env_store_path(), "w", encoding="utf-8") as _fh:
                 json.dump({"PF_POLICY_PASSPHRASE_DPAPI": base64.b64encode(blob).decode("ascii"),
-                           "protected": True, "method": "dpapi-user"},
+                           "protected": True, "method": "dpapi-machine"},
                           _fh, ensure_ascii=False)
             saved_env = True
             env_protected = True
@@ -363,7 +370,8 @@ def _load_policy_keys():
             if isinstance(data, dict) and data.get("encrypted"):
                 try:
                     obj = _decrypt_store(data.get("blob", {}))
-                except Exception:
+                except Exception as exc:
+                    _LOGGER.warning("读取策略密钥库失败（可能口令或保护范围不匹配）：%s", exc)
                     obj = None
             elif isinstance(data, dict):
                 obj = data  # 旧明文格式
@@ -372,8 +380,12 @@ def _load_policy_keys():
                 cur = obj.get("current")
                 if cur and cur in _POLICY_KEYS:
                     POLICY_HMAC_KEY = _POLICY_KEYS[cur]
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOGGER.warning("读取策略密钥库失败：%s", exc)
+    if not POLICY_HMAC_KEY:
+        import secrets
+        POLICY_HMAC_KEY = secrets.token_urlsafe(32)
+        _LOGGER.warning("未配置策略签名密钥，已生成本次进程临时密钥；请设置 PF_POLICY_KEY 或保存密钥库")
     _POLICY_KEYS[_key_id_for(POLICY_HMAC_KEY)] = POLICY_HMAC_KEY
     try:
         env_key = os.environ.get("PF_POLICY_KEY")
@@ -391,8 +403,9 @@ def _save_policy_keys(passphrase: str | None = None):
         blob = _encrypt_store(obj, passphrase=passphrase)
         with open(_key_store_path(), "w", encoding="utf-8") as _fh:
             json.dump({"encrypted": True, "blob": blob}, _fh, ensure_ascii=False)
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOGGER.warning("保存策略密钥库失败：%s", exc)
+        raise
 
 
 def get_policy_key_info() -> dict:
@@ -722,9 +735,14 @@ def compatibility_matrix() -> dict:
 def export_solver_policy(path: str) -> str:
     load_solver_policy()
     import json
+    payload = {"global": SOLVER_POLICY, "projects": PROJECT_POLICIES,
+               "cases": CASE_POLICIES}
+    chk = _policy_checksum(payload)
+    out = {"schema": POLICY_SCHEMA_VERSION, **payload, "checksum": chk,
+           "signature_alg": "HMAC-SHA256", "key_id": _policy_key_id(),
+           "signature": _policy_hmac(POLICY_SCHEMA_VERSION, chk)}
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump({"global": SOLVER_POLICY, "projects": PROJECT_POLICIES,
-                   "cases": CASE_POLICIES}, fh, ensure_ascii=False, indent=1)
+        json.dump(out, fh, ensure_ascii=False, indent=1)
     return path
 
 
@@ -790,6 +808,18 @@ def import_solver_policy(path: str, replace: bool | None = None,
         return out
     if not isinstance(data, dict):
         return get_effective_policy()
+    if "signature" in data or "checksum" in data:
+        _verify = verify_policy_file(path)
+        if not _verify.get("ok"):
+            _LOGGER.warning("导入策略校验失败：%s", path,
+                            extra={"event": "policy_import_verification_failed", "path": str(path)})
+            out = get_effective_policy()
+            out["_import"] = {"mode": mode, "ok": False,
+                              "error": "策略文件校验和/签名校验失败",
+                              "verify": _verify}
+            return out
+    else:
+        _LOGGER.warning("导入未签名策略文件（按兼容模式处理，建议使用带校验和/签名的策略）：%s", path)
     incoming_global = data.get("global", data if "prefer" in data else {})
     incoming_projects = data.get("projects", {}) or {}
     incoming_cases = data.get("cases", {}) or {}
@@ -894,7 +924,7 @@ def replay_migration_file(path: str) -> dict:
 def replay_migration_files(paths_or_dir=None) -> dict:
     import glob, os
     if paths_or_dir is None:
-        paths_or_dir = r"D:\\PandapowerPF\\policy_history"
+        paths_or_dir = str(ROOT / "policy_history")
     paths = []
     if isinstance(paths_or_dir, (list, tuple)):
         paths = list(paths_or_dir)
@@ -909,7 +939,7 @@ def replay_migration_files(paths_or_dir=None) -> dict:
 def snapshot_policy_history(history_dir: str | None = None) -> str:
     """把当前策略保存为历史快照（用于持续迁移回放）。"""
     import datetime, json, os
-    history_dir = history_dir or r"D:\\PandapowerPF\\policy_history"
+    history_dir = history_dir or str(ROOT / "policy_history")
     os.makedirs(history_dir, exist_ok=True)
     name = datetime.datetime.now().strftime("policy_%Y%m%d_%H%M%S.json")
     payload = {"global": SOLVER_POLICY, "projects": PROJECT_POLICIES, "cases": CASE_POLICIES}
@@ -926,8 +956,8 @@ def snapshot_policy_history(history_dir: str | None = None) -> str:
 def continuous_policy_replay(history_dir: str | None = None,
                              report_path: str | None = None) -> dict:
     import datetime, json, os
-    history_dir = history_dir or r"D:\\PandapowerPF\\policy_history"
-    report_path = report_path or r"D:\\PandapowerPF\\output\\policy_replay_report.json"
+    history_dir = history_dir or str(ROOT / "policy_history")
+    report_path = report_path or str(OUTPUT_DIR / "policy_replay_report.json")
     res = replay_migration_files(history_dir)
     report = {"generated": datetime.datetime.now().isoformat(timespec="seconds"),
               "history_dir": history_dir, "result": res}
@@ -977,8 +1007,11 @@ def verify_policy_file(path: str) -> dict:
         rep = replay_migration_file(path)
         out.update({"schema": schema, "checksum_ok": checksum_ok, "signature_ok": sig_ok,
                     "key_unavailable": key_unavailable, "migration": rep})
-        out["ok"] = bool(rep.get("ok") and checksum_ok
-                         and (sig_ok is not False or key_unavailable))
+        if "signature" in data:
+            signature_ok = bool(sig_ok is True)
+        else:
+            signature_ok = True
+        out["ok"] = bool(rep.get("ok") and checksum_ok and signature_ok)
     except Exception as exc:  # noqa: BLE001
         out["error"] = str(exc)[:120]
     return out
@@ -987,7 +1020,7 @@ def verify_policy_file(path: str) -> dict:
 def run_policy_regression_tests(history_dir: str | None = None) -> dict:
     """历史策略回归测试：迁移回放 + 校验和/签名校验。"""
     import glob, os
-    history_dir = history_dir or r"D:\\PandapowerPF\\policy_history"
+    history_dir = history_dir or str(ROOT / "policy_history")
     files = sorted(glob.glob(os.path.join(history_dir, "*.json")))
     results = [verify_policy_file(f) for f in files]
     return {"ok": all(r.get("ok") for r in results) if results else None,

@@ -34,8 +34,9 @@ Secrets are stored in local files/credential stores, never in the repository.
 ## Remote log receiver
 
 The receiver and Streamlit UI are supervised by `tools/service_watchdog.ps1`
-(installed as a Windows login startup shortcut). The watchdog checks ports
-8501/9500 every 30 seconds and restarts either service if it exits. Manual
+under the `PFBench Services` SYSTEM startup task. The watchdog checks
+8501/9500 plus platform/receiver health every 30 seconds and restarts a
+service after it exits or fails two consecutive health checks. Manual
 receiver start:
 
 ```powershell
@@ -76,6 +77,21 @@ survives the user session.
   `admin`, `operator`, `viewer` (read-only). Logout is available in the sidebar.
 - Secret redaction covers keys containing token/password/secret/authorization
   and common GitHub/AWS/bearer patterns in messages and structured fields.
+
+## Security hardening
+
+- `tools/harden_acls.ps1` removes inherited broad access and grants only the
+  repository owner, `SYSTEM` and Administrators. Run it elevated after moving
+  the repository; `install_service_task.ps1` invokes it.
+- `tools/start_platform.ps1` and `start.ps1` fail closed when
+  `output/auth_config.json` is malformed or lacks a boolean `enabled` field.
+- Policy signing keys/passphrases no longer use published defaults. The key
+  store is protected with machine-scope DPAPI (when available); configure
+  `PF_POLICY_PASSPHRASE`/`PF_POLICY_KEY` or rotate the store before production
+  use. Signed policy imports are verified; unsigned legacy imports warn.
+- User passwords are PBKDF2-HMAC-SHA256 hashes in `output/users.json`; plaintext
+  initial credential files are not retained. Active sessions invalidate when
+  a user is deleted or its role/password changes.
 
 ## Token and certificate rotation
 
@@ -143,12 +159,10 @@ configured downstream.
 
 ## Service ownership
 
-- The Streamlit UI and log receiver are started and supervised by
-  `tools/service_watchdog.ps1`; a login shortcut is the fallback on the current
-  machine. An administrator can install it as a SYSTEM startup scheduled task
-  with `tools/install_service_task.ps1` (restart settings included), removing
-  the user-session dependency.
-- Docker Desktop is installed for container workflows and starts with the
-  user session; the log receiver itself is a native Python process.
+- The Streamlit UI and log receiver are supervised by
+  `tools/service_watchdog.ps1` under the `PFBench Services` SYSTEM startup
+  scheduled task. Re-registering on another machine requires
+  `tools/install_service_task.ps1` run as administrator; it stops old
+  listeners, verifies health and hardens ACLs.
 - Docker Desktop is installed for container workflows and starts with the
   user session; the log receiver itself is a native Python process.

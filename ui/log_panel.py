@@ -28,4 +28,4 @@ def render_log_panel():
         st.info("没有匹配的结构化日志。")
         return
     st.caption(f"匹配 {len(rows)} 条")
-    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
