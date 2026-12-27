@@ -85,6 +85,73 @@ class UIFlowTest(unittest.TestCase):
             else:
                 os.environ["PFBENCH_UI_ACCESS_TOKEN"] = old
 
+    def test_multiuser_login_and_logout(self):
+        import tempfile
+
+        from pfbench import auth
+
+        old = {k: os.environ.get(k) for k in ("PFBENCH_AUTH_REQUIRED", "PFBENCH_USERS_FILE")}
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                os.environ["PFBENCH_USERS_FILE"] = str(Path(tmp) / "users.json")
+                os.environ["PFBENCH_AUTH_REQUIRED"] = "1"
+                auth.create_user("alice", "password123", role="admin")
+                at = AppTest.from_file(os.path.join(BASE, "ui", "app.py"), default_timeout=600)
+                at.run()
+                self.assertFalse(list(at.exception), [e.value for e in at.exception])
+                self.assertIsNotNone(at.text_input(key="login_user"))
+                at.text_input(key="login_user").set_value("alice")
+                at.text_input(key="login_pass").set_value("password123")
+                login = [b for b in at.button if b.label == "登录"]
+                self.assertTrue(login)
+                login[0].click().run()
+                self.assertFalse(list(at.exception), [e.value for e in at.exception])
+                self.assertIsNotNone(at.selectbox(key="sel_project"))
+                logout = [b for b in at.button if b.label == "退出登录"]
+                self.assertTrue(logout)
+                logout[0].click().run()
+                self.assertFalse(list(at.exception), [e.value for e in at.exception])
+                self.assertIsNotNone(at.text_input(key="login_user"))
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_viewer_role_is_read_only(self):
+        import tempfile
+
+        from pfbench import auth
+
+        old = {k: os.environ.get(k) for k in ("PFBENCH_AUTH_REQUIRED", "PFBENCH_USERS_FILE")}
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                os.environ["PFBENCH_USERS_FILE"] = str(Path(tmp) / "users.json")
+                os.environ["PFBENCH_AUTH_REQUIRED"] = "1"
+                auth.create_user("viewer", "password123", role="viewer")
+                at = AppTest.from_file(os.path.join(BASE, "ui", "app.py"), default_timeout=600)
+                at.run()
+                at.text_input(key="login_user").set_value("viewer")
+                at.text_input(key="login_pass").set_value("password123")
+                login = [b for b in at.button if b.label == "登录"]
+                self.assertTrue(login)
+                login[0].click().run()
+                self.assertFalse(list(at.exception), [e.value for e in at.exception])
+                self._open(at, "示例工程 - IEEE 9 节点")
+                create = [b for b in at.button if b.label == "创建工程"]
+                self.assertTrue(create)
+                self.assertTrue(create[0].disabled)
+                save = [b for b in at.button if "保存工程" in b.label]
+                self.assertTrue(save)
+                self.assertTrue(save[0].disabled)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
     def test_switch_to_shortcircuit_and_run(self):
         at = self._app()
         self._open(at, "示例工程 - IEEE 9 节点")

@@ -1,6 +1,6 @@
 # Known Limitations
 
-The following limits are known at release 5.15.0. They should be included in
+The following limits are known at release 5.17.0. They should be included in
 delivery acceptance decisions and not silently assumed as delivered features.
 
 ## Scope relative to DIgSILENT PowerFactory
@@ -15,10 +15,10 @@ every PowerFactory model, controller, protection device or study object.
 - The supported delivery target is Windows x64 with the bundled Python 3.12.
 - Linux is validated for the automated test suite in CI/WSL; the documented
   start/setup scripts are Windows PowerShell-oriented.
-- The Streamlit UI is local-only by default. An optional single shared access
-  token (`PFBENCH_UI_ACCESS_TOKEN`) is available, but it is not a multi-user
-  identity/role system or a substitute for a TLS reverse proxy and proper
-  authentication.
+- The Streamlit UI is local-only by default. Optional multi-user login and
+  roles are available (`PFBENCH_AUTH_REQUIRED=1`), and a single shared token is
+  still supported; this is not a substitute for transport security, network
+  ACLs or a TLS reverse proxy when exposed remotely.
 
 ## Data and exchange formats
 
@@ -41,24 +41,26 @@ every PowerFactory model, controller, protection device or study object.
 ## Logging and operations
 
 - The remote log endpoint is a lightweight file-backed JSONL collector, not a
-  full SIEM/ELK/Loki deployment. It has no built-in alerting, retention policy
-  beyond local file rotation or distributed queue.
-- The receiver and UI are supervised by a user-session watchdog, not a
-  Windows service. Before login, or if the watchdog itself exits, automatic
-  supervision is unavailable; use a service manager for 24/7 operation.
-- The Streamlit platform is not registered as a Windows service.
+  full SIEM/ELK/Loki deployment. Local rotation, retention pruning, health
+  metrics and optional webhook alerts are built in, but there is no distributed
+  queue or third-party SIEM integration.
+- The project provides `tools/install_service_task.ps1` for a SYSTEM startup
+  scheduled task with restart settings. Installing it requires an
+  administrator; until then the user-session watchdog is the fallback. The
+  platform is not registered as a Windows service.
 - Self-signed internal TLS certificates require installing the PFBench CA on
   any remote client; certificate lifecycle management is manual.
 
 ## Security governance
 
-- Branch protection/required status checks are unavailable on the current
-  private GitHub Free plan; see `docs/DELIVERY_CHECKLIST.md`.
-- This release adds CI dependency/static-analysis scanning but does not
-  provide a dedicated penetration test or formal security certification.
-- Pillow 13.0.0 has a known advisory CVE-2026-137940 with no fixed release at
-  the time of the 5.15.0 scan; the CI audit records it as a documented
-  exception. This should be revisited when an updated Pillow is available.
+- The repository is public and `main` has enforced branch protection and
+  required CI/coverage/quality/security checks; all changes go through PRs.
+- CI runs dependency/static-analysis/secret scanning, but no dedicated
+  penetration test or formal security certification is included.
+- Pillow 13.0.0 CVE-2026-137940 is mitigated by the ImageMath runtime guard
+  because no fixed release exists yet. The dependency remains pinned and the
+  CI audit exception stays until upstream releases a fix; remove both when
+  upgrading.
 
 ## Documentation
 

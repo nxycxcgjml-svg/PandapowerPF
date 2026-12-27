@@ -21,12 +21,15 @@ pfbench Python API
       ├─ optimize.py      storage dispatch and MPC/risk optimization
       ├─ optimize_scenarios.py  scenario generation, reduction and pricing
       ├─ avc.py           multi-plant voltage coordination
-      ├─ socp.py / socp_misocp.py / peaks.py / certificates.py
-      │                   SOCP/SDP/MISOCP and certificates
+      ├─ socp.py / socp_distflow.py / socp_sdp.py / socp_misocp.py
+      ├─ peaks.py / certificates.py
+      │                   SOCP/SDP/MISOCP, peaks and certificates
       ├─ maintenance*.py  scheduling and work orders
       ├─ solver_adapter.py solver policy, key store, migration
       ├─ io_formats.py / report.py / diagram.py / geo.py
       ├─ logging_utils.py structured logs + request IDs + remote shipping
+      ├─ auth.py          PBKDF2 local users and roles
+      ├─ runtime_guard.py Pillow ImageMath runtime mitigation
       └─ cli.py           offline CLI entry point
 ```
 

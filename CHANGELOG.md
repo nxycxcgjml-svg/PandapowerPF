@@ -3,6 +3,30 @@
 All notable changes to PFBench are documented here. The project follows
 [Semantic Versioning](https://semver.org/) and dates use ISO 8601.
 
+## [5.17.0] - 2026-12-27
+
+### Added
+
+- Local multi-user authentication and roles (`admin`, `operator`, `viewer`)
+  with PBKDF2-HMAC-SHA256 password storage, `output/users.json`, UI login/logout,
+  admin user creation and `tools/manage_users.py`.
+- Viewer read-only enforcement for project create/save/delete/import and major
+  write controls.
+- Pillow ImageMath runtime guard for CVE-2026-137940 (`pfbench/runtime_guard.py`),
+  installed at package import.
+- Windows SYSTEM startup scheduled-task installer
+  (`tools/install_service_task.ps1`) with restart settings.
+- One additional role/login UI test and auth/guard unit tests (161 tests total).
+
+### Changed
+
+- Repository is public and `main` now has enforced branch protection with the
+  eight matrix jobs plus coverage, quality and security required checks.
+- Platform start scripts read `output/auth_config.json` to enable multi-user
+  authentication.
+- SECURITY, KNOWN_LIMITATIONS, OPERATIONS, architecture and checklist docs now
+  record the new authentication, runtime guard and supervision options.
+
 ## [5.16.0] - 2026-12-27
 
 ### Added

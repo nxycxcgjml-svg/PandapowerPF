@@ -510,6 +510,45 @@ class EngineeringTest(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_pillow_imagemath_runtime_guard(self):
+        from pfbench.runtime_guard import runtime_guard_status
+
+        self.assertTrue(runtime_guard_status()["pillow_imagemath_disabled"])
+        from PIL import ImageMath
+
+        with self.assertRaises(RuntimeError):
+            ImageMath.lambda_eval("a")
+
+    def test_auth_user_store_and_roles(self):
+        from pfbench import auth
+
+        old = {k: os.environ.get(k) for k in ("PFBENCH_AUTH_REQUIRED", "PFBENCH_USERS_FILE")}
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                os.environ["PFBENCH_USERS_FILE"] = str(Path(tmp) / "users.json")
+                os.environ["PFBENCH_AUTH_REQUIRED"] = "1"
+                self.assertTrue(auth.auth_required())
+                auth.create_user("admin", "password123", role="admin")
+                auth.create_user("viewer", "password123", role="viewer")
+                admin = auth.authenticate("admin", "password123")
+                self.assertIsNotNone(admin)
+                self.assertEqual(admin["role"], "admin")
+                self.assertIsNone(auth.authenticate("admin", "wrong"))
+                self.assertFalse(any("password" in u for u in auth.list_users()))
+                with self.assertRaises(ValueError):
+                    auth.delete_user("admin")
+                auth.set_password("viewer", "newpassword123")
+                self.assertIsNotNone(auth.authenticate("viewer", "newpassword123"))
+                auth.set_role("viewer", "operator")
+                self.assertEqual(auth.authenticate("viewer", "newpassword123")["role"], "operator")
+                self.assertTrue((Path(tmp) / "users.json").exists())
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
     def test_logging_writes_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_path = Path(tmp) / "logs" / "pfbench.log"

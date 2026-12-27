@@ -70,6 +70,8 @@ files = [
   "pfbench/labels.py",
   "pfbench/certificates.py",
   "pfbench/cut_pool.py",
+  "pfbench/auth.py",
+  "pfbench/runtime_guard.py",
 ]
 ignore_missing_imports = true
 follow_imports = "skip"
