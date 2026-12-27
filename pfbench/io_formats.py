@@ -11,7 +11,7 @@ import pandapower as pp
 
 from .core import build_net, tables_from_net, validate_tables
 
-TABLES = ["bus", "line", "trafo", "load", "gen", "sgen", "ext_grid", "shunt", "switch", "storage"]
+TABLES = ["bus", "line", "trafo", "load", "gen", "sgen", "ext_grid", "shunt", "switch", "storage", "charging"]
 
 
 def export_csv_zip(project, path: str | Path) -> Path:

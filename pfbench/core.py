@@ -335,6 +335,20 @@ def tables_from_net(net) -> dict[str, pd.DataFrame]:
     else:
         t["storage"] = pd.DataFrame(columns=[c[0] for c in SCHEMAS["storage"]])
 
+    cs = net.get("charging_station")
+    if isinstance(cs, pd.DataFrame) and len(cs):
+        t["charging"] = pd.DataFrame({
+            "name": _col(cs, "name", "").fillna("").astype(str),
+            "bus": _col(cs, "bus", 0).astype(int),
+            "charger_kw": _col(cs, "charger_kw", 0.0).astype(float),
+            "charger_count": _col(cs, "charger_count", 0).astype(int),
+            "simultaneous_factor": _col(cs, "simultaneous_factor", 0.0).astype(float),
+            "cos_phi": _col(cs, "cos_phi", 0.98).fillna(0.98).astype(float),
+            "in_service": _col(cs, "in_service", True).astype(bool),
+        }, index=cs.index)
+    else:
+        t["charging"] = pd.DataFrame(columns=[c[0] for c in SCHEMAS["charging"]])
+
     for key, net_key, cols in [
         ("load", "load", ["name", "bus", "p_mw", "q_mvar", "scaling", "in_service"]),
         ("gen", "gen", ["name", "bus", "p_mw", "vm_pu", "sn_mva", "in_service"]),
@@ -344,6 +358,8 @@ def tables_from_net(net) -> dict[str, pd.DataFrame]:
         ("switch", "switch", ["name", "bus", "element", "et", "closed"]),
     ]:
         df = net[net_key]
+        if net_key == "load" and "pf_component" in df.columns:
+            df = df[df["pf_component"].astype(str) != "charging_station"]
         if len(df) == 0:
             t[key] = pd.DataFrame(columns=[c[0] for c in SCHEMAS[key]])
             continue
@@ -401,12 +417,44 @@ def validate_tables(tables: dict[str, pd.DataFrame]) -> list[str]:
     if len(tables["trafo"]):
         check_ref(tables["trafo"], "hv_bus", "变压器")
         check_ref(tables["trafo"], "lv_bus", "变压器")
-    for key in ("load", "gen", "sgen", "ext_grid", "shunt", "switch", "storage"):
-        if len(tables[key]):
+    for key in ("load", "gen", "sgen", "ext_grid", "shunt", "switch", "storage", "charging"):
+        if key in tables and len(tables[key]):
             check_ref(tables[key], "bus", ELEMENT_LABELS[key])
+    if "charging" in tables and len(tables["charging"]):
+        for idx, row in tables["charging"].iterrows():
+            try:
+                if float(row.get("charger_kw", 0)) < 0:
+                    errs.append(f"充电站 {idx} 单桩功率不能为负")
+                if float(row.get("charger_count", 0)) <= 0:
+                    errs.append(f"充电站 {idx} 充电桩数必须大于 0")
+                sim = float(row.get("simultaneous_factor", 0))
+                if not (0 <= sim <= 1):
+                    errs.append(f"充电站 {idx} 同时率应在 [0,1]")
+                cos = float(row.get("cos_phi", 0.98))
+                if not (0 < cos <= 1):
+                    errs.append(f"充电站 {idx} 功率因数应在 (0,1]")
+            except (TypeError, ValueError):
+                errs.append(f"充电站 {idx} 参数不是有效数字")
     if len(tables["ext_grid"]) == 0:
         errs.append("缺少外部电网（平衡节点），潮流计算无法进行。")
     return errs
+
+
+def charging_station_pq(row) -> tuple[float, float]:
+    """Return (MW, Mvar) for a charging-station row from its nameplate fields."""
+    def _num(v, default=0.0):
+        try:
+            x = float(v)
+            return default if math.isnan(x) else x
+        except Exception:
+            return default
+    kw = max(0.0, _num(row.get("charger_kw"), 0.0))
+    count = max(0.0, _num(row.get("charger_count"), 0.0))
+    sim = min(1.0, max(0.0, _num(row.get("simultaneous_factor"), 0.0)))
+    cos = min(1.0, max(0.1, _num(row.get("cos_phi"), 0.98)))
+    p = kw * count * sim / 1000.0
+    q = p * math.tan(math.acos(cos))
+    return p, q
 
 
 def build_net(tables: dict[str, pd.DataFrame], name: str = "电网") -> "pp.pandapowerNet":
@@ -450,6 +498,7 @@ def build_net(tables: dict[str, pd.DataFrame], name: str = "电网") -> "pp.pand
         pp.create_load(net, bus=int(_f(row["bus"], 0)), p_mw=_f(row["p_mw"]), q_mvar=_f(row["q_mvar"]),
                        scaling=_f(row["scaling"], 1.0), name=_s(row["name"]), index=int(idx),
                        in_service=_b(row["in_service"]))
+        net.load.at[int(idx), "pf_component"] = "load"
     for idx, row in tables["gen"].iterrows():
         pp.create_gen(net, bus=int(_f(row["bus"], 0)), p_mw=_f(row["p_mw"]), vm_pu=_f(row["vm_pu"], 1.0),
                       sn_mva=_f(row["sn_mva"], float("nan")), name=_s(row["name"]), index=int(idx),
@@ -492,6 +541,28 @@ def build_net(tables: dict[str, pd.DataFrame], name: str = "电网") -> "pp.pand
                               in_service=_b(row.get("in_service")))
             net.storage.at[int(idx), "eta_ch"] = _f(row.get("eta_ch"), 0.95)
             net.storage.at[int(idx), "eta_dis"] = _f(row.get("eta_dis"), 0.95)
+    cs_rows = tables.get("charging")
+    if cs_rows is not None and len(cs_rows):
+        for idx, row in cs_rows.iterrows():
+            p_ev, q_ev = charging_station_pq(row)
+            lid = pp.create_load(net, bus=int(_f(row["bus"], 0)), p_mw=p_ev, q_mvar=q_ev,
+                                 name=_s(row.get("name"), f"充电站{idx}"),
+                                 in_service=_b(row.get("in_service")))
+            for col, val in (("pf_component", "charging_station"),
+                             ("charger_kw", _f(row.get("charger_kw"), 0.0)),
+                             ("charger_count", int(_f(row.get("charger_count"), 0))),
+                             ("simultaneous_factor", _f(row.get("simultaneous_factor"), 0.0)),
+                             ("cos_phi", _f(row.get("cos_phi"), 0.98))):
+                net.load.at[lid, col] = val
+        net["charging_station"] = pd.DataFrame({
+            "name": [_s(row.get("name"), f"充电站{idx}") for idx, row in cs_rows.iterrows()],
+            "bus": [int(_f(row.get("bus"), 0)) for _, row in cs_rows.iterrows()],
+            "charger_kw": [_f(row.get("charger_kw"), 0.0) for _, row in cs_rows.iterrows()],
+            "charger_count": [int(_f(row.get("charger_count"), 0)) for _, row in cs_rows.iterrows()],
+            "simultaneous_factor": [_f(row.get("simultaneous_factor"), 0.0) for _, row in cs_rows.iterrows()],
+            "cos_phi": [_f(row.get("cos_phi"), 0.98) for _, row in cs_rows.iterrows()],
+            "in_service": [_b(row.get("in_service")) for _, row in cs_rows.iterrows()],
+        }, index=cs_rows.index)
     for idx, row in tables["switch"].iterrows():
         et = _s(row["et"], "b")
         if et not in ("b", "l", "t"):

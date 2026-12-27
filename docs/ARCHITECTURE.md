@@ -11,7 +11,8 @@ case → calculation → results → report).
 Streamlit UI (ui/)
       │
       ├─ parsers / session / panels (advanced + maintenance)
-      ├─ theme / dashboard (dark workbench + onboarding)
+      ├─ theme / dashboard (soft daylight workbench + onboarding)
+      ├─ renewable_panel / renewable_integration
       │
 pfbench Python API
       ├─ core.py          project + network persistence

@@ -77,7 +77,7 @@ def render_welcome() -> None:
         hero(
             "把电网算清楚，把结果讲明白",
             "PFBench 是一个独立、可复现的电力系统工程工作台：从母线建模到潮流、短路、"
-            "N-1、时序与优化，再到单线图、报告和日志。首次使用建议直接打开示例工程。",
+            "新能源接入、N-1、时序与优化，再到单线图、报告和日志。首次使用建议直接打开示例工程。",
             kicker="PFBENCH · POWER SYSTEM WORKBENCH",
             pills=[("MIT 开源", "green"), ("pandapower 内核", "cyan"),
                    (f"v{__version__}", "violet"), ("本地优先", "amber")],
@@ -111,7 +111,7 @@ def render_welcome() -> None:
     section_title("示例工程", "点击打开，立即进入工作台")
     if projects:
         ordered = sorted(projects, key=lambda p: (0 if "IEEE 9" in p.name else 1, p.name))
-        for row in range(0, min(6, len(ordered)), 3):
+        for row in range(0, min(9, len(ordered)), 3):
             cols = st.columns(3)
             for col, proj in zip(cols, ordered[row:row + 3]):
                 mtime = ""
@@ -131,8 +131,8 @@ def render_welcome() -> None:
                     if st.button("打开示例", key=f"welcome_open_{row}_{proj.name}",
                                  width="stretch"):
                         _open_sample(proj)
-        if len(ordered) > 6:
-            st.caption(f"还有 {len(ordered) - 6} 个工程可在左侧“打开工程”列表中选择。")
+        if len(ordered) > 9:
+            st.caption(f"还有 {len(ordered) - 9} 个工程可在左侧“打开工程”列表中选择。")
     else:
         st.info("工作区暂无工程。请在左侧「新建工程」输入名称并选择模板。")
 
@@ -144,6 +144,7 @@ def render_welcome() -> None:
         ("🖼", "单线图 / 地理", "电压着色单线图与基于经纬度的地理接线图", "VIEW"),
         ("📄", "报告", "Excel、HTML 报告与一键下载", "EXPORT"),
         ("🧠", "高级分析", "时序、N-1、保护配合、对比、储能优化、AVC、检修排班", "ADVANCED"),
+        ("☀️", "新能源接入", "光伏/风电/储能/充电站建模、接入容量和影响评估", "CLEAN ENERGY"),
         ("🔌", "导入导出", "CSV/JSON/CGMES 导入，pandapower JSON 与工程包导出", "IO"),
         ("🧭", "日志", "请求 ID、级别、事件检索，支持轮转备份与远程日志", "OPS"),
     ]

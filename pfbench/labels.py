@@ -12,6 +12,7 @@ ELEMENT_LABELS = {
     "shunt": "并联补偿",
     "switch": "开关",
     "storage": "储能",
+    "charging": "充电站",
 }
 
 CALC_LABELS = {
@@ -95,6 +96,15 @@ SCHEMAS = {
         ("soc_percent", "初始SOC(%)", "float", 50.0, False),
         ("eta_ch", "充电效率", "float", 0.95, False),
         ("eta_dis", "放电效率", "float", 0.95, False),
+        ("in_service", "投运", "bool", True, False),
+    ],
+    "charging": [
+        ("name", "名称", "text", "", False),
+        ("bus", "母线", "int", 0, False),
+        ("charger_kw", "单桩功率(kW)", "float", 120.0, False),
+        ("charger_count", "充电桩数", "int", 4, False),
+        ("simultaneous_factor", "同时率", "float", 0.4, False),
+        ("cos_phi", "功率因数", "float", 0.98, False),
         ("in_service", "投运", "bool", True, False),
     ],
     "ext_grid": [

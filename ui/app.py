@@ -54,6 +54,7 @@ from ui.log_panel import render_log_panel
 from ui.advanced_panel import render_advanced_panel
 from ui.theme import hero, inject_theme, login_theme
 from ui.dashboard import render_dashboard, render_welcome
+from ui.renewable_panel import render_renewable_panel
 
 OUTPUT = OUTPUT_DIR
 OUTPUT.mkdir(parents=True, exist_ok=True)
@@ -75,7 +76,7 @@ if _AUTH_ON and not st.session_state.get("_pfbench_user"):
         hero(
             "欢迎回到 PFBench",
             "登录后进入电力系统工程工作台：一键体验示例工程，完成潮流、短路、"
-            "最优潮流与高级分析，并导出可交付的报告和图纸。",
+            "新能源接入、最优潮流与高级分析，并导出可交付的报告和图纸。",
             kicker="PFBENCH · SECURE WORKBENCH",
             pills=[("本地多用户", "cyan"), ("PBKDF2 密码存储", "violet"),
                    ("角色化访问", "amber"), (f"v{__version__}", "muted")],
@@ -238,12 +239,13 @@ with st.sidebar:
         if _pending_project == "__CLEAR__":
             st.session_state.pop("sel_project", None)
             cur = names.index(ss.path.name) if ss.path and ss.path.name in names else 0
+            sel = st.selectbox("打开工程", names, index=cur, key="sel_project")
         elif _pending_project in names:
-            st.session_state.pop("sel_project", None)
-            cur = names.index(_pending_project)
+            st.session_state["sel_project"] = _pending_project
+            sel = st.selectbox("打开工程", names, key="sel_project")
         else:
             cur = names.index(ss.path.name) if ss.path and ss.path.name in names else 0
-        sel = st.selectbox("打开工程", names, index=cur, key="sel_project")
+            sel = st.selectbox("打开工程", names, index=cur, key="sel_project")
         c1, c2 = st.columns(2)
         if c1.button("打开", width="stretch"):
             if load_project(WORKSPACE / sel):
@@ -285,13 +287,13 @@ with st.sidebar:
         case_names = [c.get("name", f"算例 {i+1}") for i, c in enumerate(project.cases)]
         _pending_case = st.session_state.pop("_pending_case_select", None)
         if _pending_case in case_names:
-            st.session_state.pop("sel_case", None)
-            _case_index = case_names.index(_pending_case)
+            st.session_state["sel_case"] = _pending_case
+            cur_case = st.selectbox("当前算例", case_names, key="sel_case")
         else:
             _case_index = min(project.active_case, len(case_names) - 1)
-        cur_case = st.selectbox("当前算例", case_names,
-                                index=_case_index,
-                                key="sel_case")
+            cur_case = st.selectbox("当前算例", case_names,
+                                    index=_case_index,
+                                    key="sel_case")
         idx = case_names.index(cur_case)
         if int(idx) != int(project.active_case):
             project.active_case = int(idx)
@@ -351,7 +353,7 @@ try:
 except Exception:
     pass
 # ----------------------------------------------------------------------------- 标题与工作台
-tabs = st.tabs(["工作台", "建模", "计算", "结果", "单线图", "地理", "报告", "高级分析", "导入导出", "日志"])
+tabs = st.tabs(["工作台", "建模", "计算", "结果", "单线图", "地理", "报告", "高级分析", "新能源接入", "导入导出", "日志"])
 
 
 # ----------------------------------------------------------------------------- 工作台
@@ -364,7 +366,7 @@ with tabs[1]:
     st.subheader("元件建模")
     st.caption("表格可直接编辑、增删行；母线编号即元件编号，其他元件通过编号引用母线。改完点“应用修改”。")
 
-    keys = ["bus", "line", "trafo", "load", "gen", "sgen", "ext_grid", "shunt", "switch", "storage"]
+    keys = ["bus", "line", "trafo", "load", "gen", "sgen", "ext_grid", "shunt", "switch", "storage", "charging"]
     el_names = [f"{ELEMENT_LABELS[k]}（{len(ss.tables[k])}）" for k in keys]
     sel_name = st.radio("元件类型", el_names, horizontal=True, key="el_type")
     sel_key = keys[el_names.index(sel_name)]
@@ -661,9 +663,13 @@ with tabs[5]:
 with tabs[7]:
     render_advanced_panel(p, case, ss, OUTPUT)
 
-# ----------------------------------------------------------------------------- 导入导出
+# ----------------------------------------------------------------------------- 新能源接入
 with tabs[8]:
+    render_renewable_panel(p, case, ss, OUTPUT)
+
+# ----------------------------------------------------------------------------- 导入导出
+with tabs[9]:
     render_io_panel(p, ss, OUTPUT)
 
-with tabs[9]:
+with tabs[10]:
     render_log_panel()

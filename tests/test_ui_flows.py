@@ -65,6 +65,15 @@ class UIFlowTest(unittest.TestCase):
             self.assertIsNotNone(path)
             self.assertTrue(os.path.exists(path), path)
 
+    def test_renewable_modeling_and_integration_panel_available(self):
+        at = self._app()
+        self._open(at, "示例工程 - IEEE 9 节点")
+        labels = [b.label for b in at.button]
+        self.assertTrue(any("应用新能源模型并重建电网" in label for label in labels))
+        self.assertIn("评估单母线接入容量", labels)
+        self.assertIn("评估接入影响", labels)
+        self.assertFalse(list(at.exception), [e.value for e in at.exception])
+
     def test_log_panel_available(self):
         at = self._app()
         self._open(at, "示例工程 - IEEE 9 节点")

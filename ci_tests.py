@@ -16,7 +16,7 @@ GROUPS = {
     "all": ["test_*.py"],
     "core": ["test_core_numerical.py", "test_optimization_numerical.py",
              "test_maintenance_avc_numerical.py", "test_maintenance_workflows.py",
-             "test_network_optimize_extra.py"],
+             "test_network_optimize_extra.py", "test_renewable_integration.py"],
     "ui": ["test_ui_flows.py", "test_ui_socp_extra.py"],
     "policy": ["test_policy*.py"],
     "engineering": ["test_engineering.py", "test_ci_workflow.py", "test_io_report_extra.py"],
