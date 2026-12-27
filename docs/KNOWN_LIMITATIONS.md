@@ -1,6 +1,6 @@
 # Known Limitations
 
-The following limits are known at release 5.17.0. They should be included in
+The following limits are known at release 5.17.1. They should be included in
 delivery acceptance decisions and not silently assumed as delivered features.
 
 ## Scope relative to DIgSILENT PowerFactory
@@ -45,9 +45,11 @@ every PowerFactory model, controller, protection device or study object.
   metrics and optional webhook alerts are built in, but there is no distributed
   queue or third-party SIEM integration.
 - The project provides `tools/install_service_task.ps1` for a SYSTEM startup
-  scheduled task with restart settings. Installing it requires an
-  administrator; until then the user-session watchdog is the fallback. The
-  platform is not registered as a Windows service.
+  scheduled task with restart settings; this deployment has the task installed
+  and verified, with the UI and receiver running in session 0 independent of
+  the user session. Reinstallation on another machine requires an
+  administrator. The platform is still a scheduled task, not a registered
+  Windows service.
 - Self-signed internal TLS certificates require installing the PFBench CA on
   any remote client; certificate lifecycle management is manual.
 

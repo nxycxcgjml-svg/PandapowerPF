@@ -2,8 +2,9 @@
 
 ## Windows 24/7 supervision
 
-The current account is a standard user. To register the watchdog as a SYSTEM
-startup scheduled task (removing the login-session dependency):
+The watchdog is installed as a SYSTEM startup scheduled task in this
+deployment. Re-registering it on this or another machine requires an
+administrator. Steps:
 
 1. Open **PowerShell as Administrator** (right-click -> Run as administrator;
    enter an administrator credential if UAC asks).
