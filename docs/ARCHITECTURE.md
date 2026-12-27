@@ -10,7 +10,7 @@ case → calculation → results → report).
 ```
 Streamlit UI (ui/)
       │
-      ├─ parsers / session / panels
+      ├─ parsers / session / panels (advanced + maintenance)
       │
 pfbench Python API
       ├─ core.py          project + network persistence

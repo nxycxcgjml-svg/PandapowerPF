@@ -81,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 
 多用户访问：设置 `PFBENCH_AUTH_REQUIRED=1`（或由启动脚本读取 `output/auth_config.json`）后，界面要求本地用户名/密码；用户与角色保存在 `output/users.json`，密码使用加盐 PBKDF2-HMAC-SHA256。角色为 `admin` / `operator` / `viewer`，`viewer` 为只读。管理员可在侧栏创建用户，也可用 [tools/manage_users.py](tools/manage_users.py) 管理。当前本机已启用认证，初始账号见 `output/initial_credentials.txt`（不提交仓库）。
 
-安全防护：Pillow 13.0.0 的 ImageMath CVE-2026-137940 上游已合并但尚未发布；PFBench 在包导入时禁用未使用的 ImageMath 求值入口。上游发布修复版后升级 Pillow 并移除该防护。24/7 运行可由管理员执行 `tools/install_service_task.ps1` 注册 SYSTEM 开机计划任务，替代用户登录会话中的 watchdog。
+安全防护：Pillow 13.0.0 的 ImageMath CVE-2026-137940 上游已合并但尚未发布；PFBench 在包导入时禁用未使用的 ImageMath 求值入口。上游发布修复版后升级 Pillow 并移除该防护。24/7 运行可由管理员执行 `tools/install_service_task.ps1` 注册 SYSTEM 开机计划任务，替代用户登录会话中的 watchdog；本机已安装并验证平台和接收端运行在 SYSTEM 会话中。
 
 ---
 
@@ -134,6 +134,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 ├─ ui\parsers.py          界面文本解析辅助函数
 ├─ ui\session.py          界面会话与工程打开/创建/保存
 ├─ ui\advanced_panel.py   高级分析面板（时序/N-1/保护/对比/优化/AVC）
+├─ ui\maintenance_panel.py 高级分析中的检修排班控件
 ├─ ui\formatting.py       界面表格数字格式辅助
 ├─ ui\io_panel.py         界面导入/导出面板
 ├─ ui\log_panel.py        界面日志检索面板
@@ -368,4 +369,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.17.0 · 2026-12-27
+版本 5.17.1 · 2026-12-27

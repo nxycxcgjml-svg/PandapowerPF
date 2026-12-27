@@ -3,6 +3,20 @@
 All notable changes to PFBench are documented here. The project follows
 [Semantic Versioning](https://semver.org/) and dates use ISO 8601.
 
+## [5.17.1] - 2026-12-27
+
+### Changed
+
+- Extracted the advanced-panel maintenance controls (including individual,
+  multi-skill, handover and slot scheduling) into
+  `ui/maintenance_panel.py`; `ui/advanced_panel.py` is reduced from 961 to 736
+  lines while the advanced-panel public behavior is unchanged.
+- Windows 24/7 supervision deployed: the `PFBench Services` SYSTEM startup
+  scheduled task is installed and verified; both the Streamlit platform and the
+  HTTPS log receiver now run in session 0, independent of the user session.
+- Delivery, admin-task and known-limitations docs record the installed task and
+  the final tests/coverage evidence.
+
 ## [5.17.0] - 2026-12-27
 
 ### Added
