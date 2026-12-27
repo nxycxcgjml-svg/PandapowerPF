@@ -825,13 +825,24 @@ class SolverAdapterExtraTest(unittest.TestCase):
         v = solver_adapter.verify_policy_file(self.policy_path)
         self.assertTrue(v["key_unavailable"])
         self.assertFalse(v["signature_ok"])
-        self.assertTrue(v["ok"], v)
+        self.assertFalse(v["ok"], v)
 
         v = solver_adapter.verify_policy_file(
             os.path.join(self._tmp.name, "missing.json")
         )
         self.assertFalse(v["ok"])
         self.assertIn("error", v)
+
+    def test_policy_import_rejects_tampered_signed_file(self):
+        path = solver_adapter.snapshot_policy_history(self._tmp.name)
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        data["checksum"] = "0" * 64
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        res = solver_adapter.import_solver_policy(path, mode="merge")
+        self.assertFalse(res["_import"]["ok"])
+        self.assertIn("verify", res["_import"])
 
     def test_policy_import_export_modes(self):
         solver_adapter.set_solver_policy(
@@ -846,7 +857,8 @@ class SolverAdapterExtraTest(unittest.TestCase):
         self.assertEqual(solver_adapter.export_solver_policy(path), path)
         with open(path, encoding="utf-8") as fh:
             exported = json.load(fh)
-        self.assertEqual(set(exported), {"global", "projects", "cases"})
+        self.assertTrue({"global", "projects", "cases", "schema", "checksum",
+                         "signature", "signature_alg", "key_id"} <= set(exported))
         self.assertEqual(exported["projects"]["P"]["prefer"], "CLARABEL")
 
         # 缺失文件 -> 保留当前策略并记录导入失败

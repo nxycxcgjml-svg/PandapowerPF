@@ -18,7 +18,16 @@ if (Test-Path $tokenFile) {
 }
 $authCfg = Join-Path $base 'output\auth_config.json'
 if (Test-Path $authCfg) {
-    $ac = Get-Content $authCfg -Raw | ConvertFrom-Json
+    try {
+        $ac = Get-Content $authCfg -Raw | ConvertFrom-Json
+        if ($null -eq $ac -or -not ($ac.PSObject.Properties.Name -contains 'enabled') -or ($ac.enabled -isnot [bool])) {
+            throw 'auth_config.json must be an object with a boolean enabled field'
+        }
+    } catch {
+        $msg = "auth_config.json invalid; refusing to start platform without authentication: " + $_.Exception.Message
+        Add-Content -Path (Join-Path $base 'output\logs\platform_start_errors.log') -Value ("{0} {1}" -f (Get-Date -Format o), $msg)
+        exit 2
+    }
     if ($ac.enabled) {
         $env:PFBENCH_AUTH_REQUIRED = '1'
         if ($ac.users_file) { $env:PFBENCH_USERS_FILE = $ac.users_file }

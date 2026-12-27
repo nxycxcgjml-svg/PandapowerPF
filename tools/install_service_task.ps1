@@ -34,8 +34,28 @@ try {
         -Principal $principal -Settings $settings -Force `
         -Description "PFBench UI and log receiver watchdog (SYSTEM, startup)" | Out-Null
     $result += 'registered task'
+
+    # Stop existing user-session listeners so the SYSTEM watchdog creates and
+    # owns its replacement services immediately instead of waiting for logout.
+    foreach ($port in 8501, 9500) {
+        $connections = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
+        foreach ($conn in @($connections)) {
+            try {
+                Stop-Process -Id $conn.OwningProcess -Force -ErrorAction Stop
+                $result += "stopped old listener $port pid=$($conn.OwningProcess)"
+            } catch {
+                $result += ("WARN stop listener $port : " + $_.Exception.Message)
+            }
+        }
+    }
     Start-ScheduledTask -TaskName $taskName
     $result += 'started task'
+
+    $harden = Join-Path $base 'tools\harden_acls.ps1'
+    if (Test-Path -LiteralPath $harden) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $harden | Out-Null
+        $result += "harden_acls exit=$LASTEXITCODE"
+    }
 
     # Remove the old login shortcut; the scheduled task now owns supervision.
     $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\PFBench Services.lnk'

@@ -5,6 +5,6 @@ include THIRD_PARTY_NOTICES.md
 include requirements.txt
 include requirements-ci.txt
 include constraints-ci.txt
-recursive-include docs *.md
+recursive-include docs *.md *.png
 recursive-include tools *.py *.ps1
 recursive-include tests *.py

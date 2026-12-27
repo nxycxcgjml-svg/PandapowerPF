@@ -3,15 +3,31 @@
 from __future__ import annotations
 
 import logging
+import tempfile
 from pathlib import Path
 
 import streamlit as st
 
 from pfbench import io_formats
-from pfbench.core import WORKSPACE, Project, safe_name
+from pfbench.core import WORKSPACE, Project, safe_name, unique_project_name
 from ui.session import can_edit, load_project
 
 _LOGGER = logging.getLogger("pfbench.ui")
+
+
+def _apply_import_meta(project, meta: dict) -> None:
+    if not isinstance(meta, dict):
+        return
+    if meta.get("description"):
+        project.description = str(meta.get("description"))
+    cases = meta.get("cases")
+    if isinstance(cases, list) and cases and all(isinstance(c, dict) for c in cases):
+        project.cases = [dict(c) for c in cases]
+        try:
+            active = int(meta.get("active_case", 0))
+        except (TypeError, ValueError):
+            active = 0
+        project.active_case = max(0, min(active, len(project.cases) - 1))
 
 
 def render_io_panel(p, ss, output_dir):
@@ -22,7 +38,7 @@ def render_io_panel(p, ss, output_dir):
 
     st.markdown("### 导出")
     c1, c2, c3 = st.columns(3)
-    if c1.button("📦 导出 CSV 工程包", use_container_width=True):
+    if c1.button("📦 导出 CSV 工程包", width="stretch"):
         try:
             path = io_formats.export_csv_zip(p, Path(output_dir) / f"{safe_name(p.name)}_csv.zip")
             ss["csv_zip"] = str(path)
@@ -31,7 +47,7 @@ def render_io_panel(p, ss, output_dir):
             st.error(f"导出失败：{exc}")
             _LOGGER.warning("导出 CSV 工程包失败：%s", exc,
                             extra={"event": "ui_export_failed", "kind": "csv"})
-    if c2.button("🗂 导出 pandapower JSON", use_container_width=True):
+    if c2.button("🗂 导出 pandapower JSON", width="stretch"):
         try:
             path = io_formats.export_json(p.net, Path(output_dir) / f"{safe_name(p.name)}.json")
             ss["json_path"] = str(path)
@@ -41,7 +57,7 @@ def render_io_panel(p, ss, output_dir):
             _LOGGER.warning("导出 pandapower JSON 失败：%s", exc,
                             extra={"event": "ui_export_failed", "kind": "json"})
     ok_cim, reason = io_formats.cim_export_supported()
-    if c3.button("🌐 导出 CGMES", use_container_width=True, disabled=not ok_cim):
+    if c3.button("🌐 导出 CGMES", width="stretch", disabled=not ok_cim):
         st.info(reason)
     if not ok_cim:
         st.caption(f"CGMES 导出：{reason}")
@@ -63,14 +79,17 @@ def render_io_panel(p, ss, output_dir):
         new_name_csv = st.text_input("导入后的工程名", value="CSV 导入工程", key="csv_name")
         if up_zip is not None and st.button("导入 CSV 工程", key="do_csv", disabled=not _can_edit):
             try:
-                tmp = Path(output_dir) / "_upload_csv.zip"
-                tmp.write_bytes(up_zip.read())
-                net_csv, meta_csv = io_formats.import_csv_zip(tmp)
-                proj_new = Project.create(new_name_csv or meta_csv.get("name", "CSV 导入工程"), net_csv)
-                proj_new.save(WORKSPACE / safe_name(proj_new.name))
-                load_project(proj_new.path)
-                st.success("导入成功，已切换为当前工程。")
-                st.rerun()
+                with tempfile.TemporaryDirectory(prefix="pfbench_csv_") as _tmpdir:
+                    tmp = Path(_tmpdir) / "upload.zip"
+                    tmp.write_bytes(up_zip.getvalue())
+                    net_csv, meta_csv = io_formats.import_csv_zip(tmp)
+                base_name = new_name_csv or meta_csv.get("name", "CSV 导入工程")
+                proj_new = Project.create(unique_project_name(str(base_name)), net_csv)
+                _apply_import_meta(proj_new, meta_csv)
+                proj_new.save(WORKSPACE / unique_project_name(proj_new.name))
+                if load_project(proj_new.path):
+                    st.success(f"导入成功：{proj_new.name}，已切换为当前工程。")
+                    st.rerun()
             except Exception as exc:  # noqa: BLE001
                 st.error(f"导入失败：{exc}")
                 _LOGGER.warning("导入 CSV 工程失败：%s", exc,
@@ -82,17 +101,21 @@ def render_io_panel(p, ss, output_dir):
         new_name_cim = st.text_input("导入后的工程名", value="CGMES 导入工程", key="cim_name")
         if up_xml and st.button("导入 CGMES", key="do_cim", disabled=not _can_edit):
             try:
-                files = []
-                for f in up_xml:
-                    fp = Path(output_dir) / f"_cim_{f.name}"
-                    fp.write_bytes(f.read())
-                    files.append(str(fp))
-                net_cim = io_formats.import_cim(files)
-                proj_new = Project.create(new_name_cim, net_cim)
+                with tempfile.TemporaryDirectory(prefix="pfbench_cim_") as _tmpdir:
+                    files = []
+                    for _idx, _f in enumerate(up_xml):
+                        _safe = Path(str(getattr(_f, "name", "cim.xml"))).name
+                        if not _safe.lower().endswith(".xml"):
+                            _safe = _safe + ".xml"
+                        fp = Path(_tmpdir) / f"cim_{_idx}_{_safe}"
+                        fp.write_bytes(_f.getvalue())
+                        files.append(str(fp))
+                    net_cim = io_formats.import_cim(files)
+                proj_new = Project.create(unique_project_name(new_name_cim), net_cim)
                 proj_new.save(WORKSPACE / safe_name(proj_new.name))
-                load_project(proj_new.path)
-                st.success("CGMES 导入成功，已切换为当前工程。")
-                st.rerun()
+                if load_project(proj_new.path):
+                    st.success(f"CGMES 导入成功：{proj_new.name}，已切换为当前工程。")
+                    st.rerun()
             except Exception as exc:  # noqa: BLE001
                 st.error(f"导入失败：{exc}")
                 _LOGGER.warning("导入 CGMES 工程失败：%s", exc,
@@ -103,14 +126,15 @@ def render_io_panel(p, ss, output_dir):
     up_json = st.file_uploader("选择 JSON 文件", type=["json"], key="up_json")
     if up_json is not None and st.button("导入 JSON 工程", key="do_json", disabled=not _can_edit):
         try:
-            fp = Path(output_dir) / "_upload.json"
-            fp.write_bytes(up_json.read())
-            net_json = io_formats.import_json(fp)
-            proj_new = Project.create("JSON 导入工程", net_json)
+            with tempfile.TemporaryDirectory(prefix="pfbench_json_") as _tmpdir:
+                fp = Path(_tmpdir) / "upload.json"
+                fp.write_bytes(up_json.getvalue())
+                net_json = io_formats.import_json(fp)
+            proj_new = Project.create(unique_project_name("JSON 导入工程"), net_json)
             proj_new.save(WORKSPACE / safe_name(proj_new.name))
-            load_project(proj_new.path)
-            st.success("JSON 导入成功，已切换为当前工程。")
-            st.rerun()
+            if load_project(proj_new.path):
+                st.success(f"JSON 导入成功：{proj_new.name}，已切换为当前工程。")
+                st.rerun()
         except Exception as exc:  # noqa: BLE001
             st.error(f"导入失败：{exc}")
             _LOGGER.warning("导入 JSON 工程失败：%s", exc,

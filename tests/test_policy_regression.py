@@ -34,6 +34,8 @@ class PolicyRegressionTest(unittest.TestCase):
         if not os.path.exists(path):
             self.skipTest("solver_policy.json not present")
         res = sa.verify_policy_file(path)
+        if res.get("key_unavailable") and not (os.environ.get("PF_POLICY_PASSPHRASE") or os.environ.get("PF_POLICY_KEY")):
+            self.skipTest("policy signing key is protected by OS-specific DPAPI; configure PF_POLICY_PASSPHRASE/PF_POLICY_KEY to verify")
         self.assertTrue(res.get("ok"), res)
 
 

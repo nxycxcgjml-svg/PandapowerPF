@@ -57,6 +57,28 @@ HMAC-SHA256 password hashes in `output/users.json` and roles `admin`,
 Do not expose the UI directly to the public internet; use a TLS reverse proxy
 and network ACLs for remote access. The user file contains no plaintext
 passwords and should be backed up and ACL-restricted like other private files.
+Login sessions are revalidated on each rerun; deleting a user or changing its
+role/password invalidates existing sessions. Self-service password change is
+available in the sidebar. Initial passwords are not written to a plaintext
+credentials file in this deployment.
+
+## Local file permissions and policy secrets
+
+- `tools/harden_acls.ps1` removes inherited broad write access and grants only
+  the repository owner, `SYSTEM` and Administrators. The SYSTEM watchdog
+  executes code from this admin-owned tree; run the hardening script (the task
+  installer invokes it) before relying on the service boundary.
+- `output/users.json`, auth config, remote-log token and TLS private key are
+  owner/SYSTEM/Administrators only; cache/log output is not writable by other
+  local users.
+- Solver policy signing no longer has published default HMAC/passphrase
+  values. Key material is stored in an encrypted key store and a
+  machine-scope DPAPI-protected env file when available; missing material
+  fails closed instead of silently using a public default. Signed policy
+  imports are verified for checksum/signature; unsigned legacy imports are
+  accepted only with a warning for migration.
+- User-store updates use a lock file plus atomic replace; corrupt user stores
+  are preserved and never overwritten by a new account operation.
 
 ## Dependency and CI security
 

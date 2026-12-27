@@ -10,12 +10,22 @@
 
 ---
 
+## 界面预览
+
+![工作台](docs/screenshots/dashboard.png)
+
+界面采用深色电力工作台主题：登录后先进入欢迎页，**一键体验**会打开 IEEE 9 示例并运行潮流；随后进入带项目状态、运行控制台、工程快照和功能地图的「工作台」。结果页提供越限清单、明细表与电压/负载率图表。
+
+首次使用请阅读 [用户指南](docs/USER_GUIDE.md)；当前登录账号由管理员发放。
+
+---
+
 ## 一、快速开始
 
 1. 双击 **`启动平台.bat`**（或 `start.bat`）；
-2. 浏览器打开 <http://127.0.0.1:8501>；
-3. 左侧「新建工程」→ 选择模板（推荐 **IEEE 9 节点**）→ 创建；
-4. 在「计算」页运行，在「结果」「单线图」「报告」页查看；
+2. 浏览器打开 <http://127.0.0.1:8501>，输入管理员分配的本地账号（当前部署已启用多用户认证）；
+3. 首次使用直接点击「⚡ 一键体验：打开 IEEE 9 并运行潮流」，或从侧栏打开示例/新建工程；
+4. 在「计算」页调整算例并运行，在「结果」「单线图」「报告」页查看；
 5. 在「高级分析」页做时序、N-1、保护配合、方案对比。
 
 命令行方式：
@@ -37,7 +47,7 @@ cd <PFBench 仓库目录>
 .\.venv\Scripts\python.exe ci_verify.py                 # 本地矩阵验证（读取工作流并运行全部组）
 ```
 
-当前全量回归约 161 个测试；覆盖率门禁为 75%，本版本实测约 79%。本地质量检查：
+当前全量回归共 169 个测试；覆盖率门禁为 75%，本版本实测约 78%。本地质量检查：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install ruff mypy pre-commit
@@ -69,7 +79,7 @@ $env:PFBENCH_REMOTE_LOG_CA = "C:\path\to\ca.crt"
 
 每条远程日志包含 `time`、`level`、`logger`、`message`、`request_id` 及 `event` 等业务字段；配置令牌时自动附加 `Authorization: Bearer <token>`；未配置地址时仅写本地文件。
 
-仓库还提供一个仅依赖 Python 标准库的接收端 [tools/log_receiver.py](tools/log_receiver.py)，默认仅监听本机，使用 `--certfile/--keyfile` 时启用 HTTPS，支持 Bearer token 校验、`/health` 健康检查和 JSONL 轮转落盘。Windows 登录时由 `tools/service_watchdog.ps1` 启动并守护接收端与界面（受控私有网络中监听 0.0.0.0 并加载 CA 签发的服务器证书）：
+仓库还提供一个仅依赖 Python 标准库的接收端 [tools/log_receiver.py](tools/log_receiver.py)，默认仅监听本机，使用 `--certfile/--keyfile` 时启用 HTTPS，支持 Bearer token 校验、`/health` 健康检查和 JSONL 轮转落盘。由 `tools/service_watchdog.ps1` 守护接收端与界面（受控私有网络中监听 0.0.0.0 并加载 CA 签发的服务器证书）；当前部署通过 SYSTEM 开机计划任务启动：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.ps1
@@ -77,9 +87,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 
 运行配置的 token 与 CA 路径保存在 `output\remote_log_token.txt` 和 `output\remote_logs\tls\ca.crt`，这些文件均不应提交到仓库。客户端必须信任 CA；远程接收端建议保持私有网络和防火墙限制。运维细节见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
 
-服务守护与指标：`tools/service_watchdog.ps1` 通过 Windows 登录启动，检查 8501/9500 端口并在服务退出时重启；它每轮调用 `tools/health_monitor.py` 写入 `output/logs/ops_health.jsonl`，异常写入 `ops_alerts.jsonl` 并可配置 `PFBENCH_ALERT_WEBHOOK`。日志敏感字段会脱敏，轮转日志默认保留 30 天（`PFBENCH_LOG_RETENTION_DAYS`）。需要临时对外暴露界面时，可设置 `PFBENCH_UI_ACCESS_TOKEN` 启用访问令牌门禁。
+服务守护与指标：`tools/service_watchdog.ps1` 由 SYSTEM 开机计划任务启动，检查 8501/9500 端口与健康状态，并在服务退出或连续健康检查失败时重启；它每轮调用 `tools/health_monitor.py` 写入 `output/logs/ops_health.jsonl`，异常写入 `ops_alerts.jsonl` 并可配置 `PFBENCH_ALERT_WEBHOOK`。日志敏感字段会脱敏，轮转日志默认保留 30 天（`PFBENCH_LOG_RETENTION_DAYS`）。需要临时对外暴露界面时，可设置 `PFBENCH_UI_ACCESS_TOKEN` 启用访问令牌门禁。
 
-多用户访问：设置 `PFBENCH_AUTH_REQUIRED=1`（或由启动脚本读取 `output/auth_config.json`）后，界面要求本地用户名/密码；用户与角色保存在 `output/users.json`，密码使用加盐 PBKDF2-HMAC-SHA256。角色为 `admin` / `operator` / `viewer`，`viewer` 为只读。管理员可在侧栏创建用户，也可用 [tools/manage_users.py](tools/manage_users.py) 管理。当前本机已启用认证，初始账号见 `output/initial_credentials.txt`（不提交仓库）。
+多用户访问：设置 `PFBENCH_AUTH_REQUIRED=1`（或由启动脚本读取 `output/auth_config.json`）后，界面要求本地用户名/密码；用户与角色保存在 `output/users.json`，密码使用加盐 PBKDF2-HMAC-SHA256。角色为 `admin` / `operator` / `viewer`，`viewer` 为只读。管理员可在侧栏创建用户，也可用 [tools/manage_users.py](tools/manage_users.py) 管理。当前本机已启用认证；初始账号由管理员创建，登录后可在侧栏修改密码，也可用上述 CLI 管理账户。
 
 安全防护：Pillow 13.0.0 的 ImageMath CVE-2026-137940 上游已合并但尚未发布；PFBench 在包导入时禁用未使用的 ImageMath 求值入口。上游发布修复版后升级 Pillow 并移除该防护。24/7 运行可由管理员执行 `tools/install_service_task.ps1` 注册 SYSTEM 开机计划任务，替代用户登录会话中的 watchdog；本机已安装并验证平台和接收端运行在 SYSTEM 会话中。
 
@@ -131,6 +141,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 │  ├─ logging_utils.py    统一日志配置（文本/JSONL、请求 ID 与集中检索）
 │  └─ cli.py              命令行入口
 ├─ ui\app.py              Streamlit 主界面
+├─ ui\dashboard.py        工作台与欢迎页
+├─ ui\theme.py            深色主题与视觉组件
 ├─ ui\parsers.py          界面文本解析辅助函数
 ├─ ui\session.py          界面会话与工程打开/创建/保存
 ├─ ui\advanced_panel.py   高级分析面板（时序/N-1/保护/对比/优化/AVC）
@@ -162,10 +174,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 │  ├─ log_receiver.py     集中日志接收端（Bearer token/TLS/JSONL）
 │  ├─ start_log_receiver.ps1 日志接收端启动脚本
 │  ├─ start_platform.ps1  界面后台启动脚本
-│  ├─ service_watchdog.ps1 服务守护与登录自启动
+│  ├─ service_watchdog.ps1 服务守护（SYSTEM 任务/健康检查）
 │  ├─ health_monitor.py   健康指标与告警
 │  ├─ secret_scan.py      仓库密钥扫描
 │  ├─ manage_users.py     本地用户管理 CLI
+│  ├─ harden_acls.ps1      收紧本机目录/密钥文件 ACL
 │  └─ install_service_task.ps1 注册 SYSTEM 开机计划任务（需管理员）
 └─ .github\
    ├─ workflows\regression.yml  GitHub Actions 自动回归
@@ -344,7 +357,7 @@ geo.render(p.net, "geo.png", "地理接线图")
 右键 `start.bat` → 编辑，保留最后的 `if errorlevel 1 pause`；或在 PowerShell 中运行 `.\start.ps1` 看报错。
 
 **Q：端口 8501 被占用？**
-修改 `start.ps1` 中的 `--server.port 8501` 为其他端口。
+请同时修改 `start.ps1`、`tools/start_platform.ps1`、`tools/service_watchdog.ps1` 与 `tools/health_monitor.py` 中的端口配置，并重启服务。
 
 **Q：控制台出现 `numba cannot be imported`？**
 pandapower 的性能提示，不影响结果；如需加速可安装兼容版本的 numba。
@@ -365,8 +378,8 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 - PFBench 自身以 **MIT License** 发布，详见 [LICENSE](LICENSE)。
 - 第三方依赖许可与归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；其中 pandapower 为 BSD-3-Clause，Streamlit 为 Apache-2.0，openpyxl 为 MIT。
-- 交付、架构、运维、已知限制、PowerFactory 能力边界与检查清单见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/OPERATIONS.md](docs/OPERATIONS.md)、[docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md)、[docs/POWERFACTORY_PARITY.md](docs/POWERFACTORY_PARITY.md)、[docs/DELIVERY_CHECKLIST.md](docs/DELIVERY_CHECKLIST.md)。
+- 交付、架构、运维、首次使用、已知限制、PowerFactory 能力边界与检查清单见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md)、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/OPERATIONS.md](docs/OPERATIONS.md)、[docs/ADMIN_TASKS.md](docs/ADMIN_TASKS.md)、[docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md)、[docs/POWERFACTORY_PARITY.md](docs/POWERFACTORY_PARITY.md)、[docs/DELIVERY_CHECKLIST.md](docs/DELIVERY_CHECKLIST.md)。
 
 ---
 
-版本 5.17.1 · 2026-12-27
+版本 5.18.0 · 2026-12-27

@@ -194,19 +194,19 @@ def render_maintenance_controls(avc_units, ss) -> dict:
             st.warning(mp.get("message"))
         else:
             st.caption("　".join(f"{k}：{v}" for k, v in mp["stats"].items()))
-            st.dataframe(mp["table"], hide_index=True, use_container_width=True)
+            st.dataframe(mp["table"], hide_index=True, width="stretch")
             if mp.get("handover_check") is not None:
                 st.caption("交接班检查")
-                st.dataframe(mp["handover_check"], hide_index=True, use_container_width=True)
+                st.dataframe(mp["handover_check"], hide_index=True, width="stretch")
             if mp.get("handover_allocation") is not None and len(mp["handover_allocation"]):
                 st.caption("交接协助班组分配")
-                st.dataframe(mp["handover_allocation"], hide_index=True, use_container_width=True)
+                st.dataframe(mp["handover_allocation"], hide_index=True, width="stretch")
             if mp.get("handover_occupancy") is not None and len(mp["handover_occupancy"]):
                 st.caption("交接交叠占用矩阵")
-                st.dataframe(mp["handover_occupancy"], hide_index=True, use_container_width=True)
+                st.dataframe(mp["handover_occupancy"], hide_index=True, width="stretch")
             if mp.get("person_occupancy") is not None and len(mp["person_occupancy"]):
                 st.caption("人员占用矩阵")
-                st.dataframe(mp["person_occupancy"], hide_index=True, use_container_width=True)
+                st.dataframe(mp["person_occupancy"], hide_index=True, width="stretch")
     return {
         "wq": wq,
         "maxr": maxr,

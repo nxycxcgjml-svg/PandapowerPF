@@ -3,10 +3,11 @@ toolbarMode = "minimal"
 showErrorDetails = "full"
 
 [theme]
-primaryColor = "#1F4E78"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F4F7FB"
-textColor = "#1F2D3D"
+base = "dark"
+primaryColor = "#3CE6FF"
+backgroundColor = "#07111F"
+secondaryBackgroundColor = "#0D1A2D"
+textColor = "#E7F1FF"
 
 [server]
 fileWatcherType = "none"

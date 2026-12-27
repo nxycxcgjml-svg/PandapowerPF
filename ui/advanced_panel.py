@@ -14,6 +14,7 @@ from pfbench import (avc, compare, maintenance, n1, network, optimize,
 from pfbench.core import (WORKSPACE, Project, ProjectLoadError, list_projects, safe_name)
 from ui.formatting import num_fmt
 from ui.maintenance_panel import render_maintenance_controls
+from ui.session import is_admin
 from ui.parsers import (_parse_combos, _parse_crew_days, _parse_crew_hours,
                         _parse_crew_ranges, _parse_crew_skills, _parse_crew_slots,
                         _parse_helper_costs, _parse_ind_leave, _parse_ind_shifts,
@@ -90,7 +91,7 @@ def render_advanced_panel(p, case, ss, output_dir):
             with c2:
                 st.markdown("**逐时结果（前 200 行）**")
                 _ts_show = ts_res["summary"].head(200)
-                st.dataframe(_ts_show, hide_index=True, use_container_width=True, height=240,
+                st.dataframe(_ts_show, hide_index=True, width="stretch", height=240,
                              column_config=num_fmt(_ts_show, "%.3f"))
             st.download_button("⬇ 下载逐时结果 CSV",
                                ts_res["summary"].to_csv(index=False).encode("utf-8-sig"),
@@ -101,14 +102,14 @@ def render_advanced_panel(p, case, ss, output_dir):
                 df_ts, tot_ts = renewable.from_timeseries(p.net, ts_res,
                                                           ts_res.get("step_hours", 1))
                 if len(df_ts):
-                    st.dataframe(df_ts, hide_index=True, use_container_width=True,
+                    st.dataframe(df_ts, hide_index=True, width="stretch",
                                  column_config=num_fmt(df_ts, "%.1f"))
                 st.caption("　".join(f"{k}：{v}" for k, v in tot_ts.items()))
 
             if ts_res.get("storage_stats"):
                 st.markdown("**储能运行统计**")
                 st.dataframe(pd.DataFrame([ts_res["storage_stats"]]), hide_index=True,
-                             use_container_width=True)
+                             width="stretch")
                 soc_df = ts_res.get("storage_soc")
                 if soc_df is not None and len(soc_df):
                     st.line_chart(soc_df, height=220)
@@ -143,7 +144,7 @@ def render_advanced_panel(p, case, ss, output_dir):
             st.caption(f"耗时 {st_data['耗时(s)']} s；按严重度排序，前几项即最需要关注的 N-1。")
 
             df_n1 = n1r["table"]
-            st.dataframe(df_n1, hide_index=True, use_container_width=True, height=380,
+            st.dataframe(df_n1, hide_index=True, width="stretch", height=380,
                          column_config=num_fmt(df_n1))
             st.download_button("⬇ 下载 N-1 结果 CSV", df_n1.to_csv(index=False).encode("utf-8-sig"),
                                file_name="N1扫描结果.csv", mime="text/csv")
@@ -183,11 +184,11 @@ def render_advanced_panel(p, case, ss, output_dir):
                 m[3].metric("曲线/TMS", f"{curve} / {tms}")
                 st.info(pr["message"])
                 st.markdown("**线路整定表**")
-                st.dataframe(pr["lines"], hide_index=True, use_container_width=True, height=260,
+                st.dataframe(pr["lines"], hide_index=True, width="stretch", height=260,
                              column_config=num_fmt(pr["lines"]))
                 st.markdown("**配合校核**")
                 if len(pr["pairs"]):
-                    st.dataframe(pr["pairs"], hide_index=True, use_container_width=True, height=300,
+                    st.dataframe(pr["pairs"], hide_index=True, width="stretch", height=300,
                                  column_config=num_fmt(pr["pairs"]))
                     st.download_button("⬇ 下载配合校核 CSV",
                                        pr["pairs"].to_csv(index=False).encode("utf-8-sig"),
@@ -234,22 +235,22 @@ def render_advanced_panel(p, case, ss, output_dir):
             else:
                 st.caption(cr["message"])
                 st.markdown("**汇总指标**")
-                st.dataframe(cr["summary"], hide_index=True, use_container_width=True,
+                st.dataframe(cr["summary"], hide_index=True, width="stretch",
                              column_config=num_fmt(cr["summary"]))
                 st.markdown("**母线电压对比**")
                 bus_df = cr["bus"]
-                st.dataframe(bus_df, hide_index=True, use_container_width=True, height=280,
+                st.dataframe(bus_df, hide_index=True, width="stretch", height=280,
                              column_config=num_fmt(bus_df, "%.4f"))
                 if len(bus_df):
                     top = bus_df.reindex(bus_df["Δ电压(p.u.)"].abs().sort_values(ascending=False).index).head(12)
                     st.bar_chart(top.set_index("名称")["Δ电压(p.u.)"], height=260)
                 if len(cr["line"]):
                     st.markdown("**线路负载率对比**")
-                    st.dataframe(cr["line"], hide_index=True, use_container_width=True, height=260,
+                    st.dataframe(cr["line"], hide_index=True, width="stretch", height=260,
                              column_config=num_fmt(cr["line"]))
                 if len(cr["trafo"]):
                     st.markdown("**变压器负载率对比**")
-                    st.dataframe(cr["trafo"], hide_index=True, use_container_width=True, height=220,
+                    st.dataframe(cr["trafo"], hide_index=True, width="stretch", height=220,
                              column_config=num_fmt(cr["trafo"]))
 
 
@@ -350,81 +351,104 @@ def render_advanced_panel(p, case, ss, output_dir):
                     p.net, sc_s, epsilon=eps_chance, import_limit_mw=float(milp_lim),
                     step_hours=step_o, terminal_soc=term_soc)
             st.rerun()
-        try:
-            _curpol = solver_adapter.get_effective_policy(getattr(p, "name", ""))
-        except Exception:
-            _curpol = {"prefer": "CLARABEL", "fallback": "SCS"}
-        _prefs = ["CLARABEL", "SCS"]
-        pp1, pp2 = st.columns(2)
-        pol_pref_sel = pp1.selectbox("求解器策略-优先", _prefs,
-                                     index=_prefs.index(_curpol.get("prefer", "CLARABEL")) if _curpol.get("prefer", "CLARABEL") in _prefs else 0,
-                                     key="pol_pref")
-        pol_fb_sel = pp2.selectbox("求解器策略-降级", _prefs,
-                                   index=_prefs.index(_curpol.get("fallback", "SCS")) if _curpol.get("fallback", "SCS") in _prefs else 1,
-                                   key="pol_fb")
-        pp3, pp4 = st.columns(2)
-        if pp3.button("保存当前工程求解器策略", key="pol_save"):
-            solver_adapter.set_solver_policy(project=getattr(p, "name", ""),
-                                             prefer=pol_pref_sel, fallback=pol_fb_sel,
-                                             routes={"sdp": {"prefer": pol_pref_sel, "fallback": pol_fb_sel}})
-            st.rerun()
-        if pp4.button("清除当前工程策略", key="pol_clear"):
-            solver_adapter.reset_solver_policy(project=getattr(p, "name", ""))
-            st.rerun()
-        if st.button("历史策略持续回放", key="pol_replay"):
-            ss.policy_replay_result = solver_adapter.continuous_policy_replay()
-            st.rerun()
-        if ss.policy_replay_result:
-            _rp = ss.policy_replay_result
-            st.caption("历史回放：" + str({"ok": _rp.get("result", {}).get("ok"),
-                                          "count": _rp.get("result", {}).get("count"),
-                                          "report": _rp.get("report_path")}))
-        pc1, pc2 = st.columns(2)
-        if pc1.button("保存当前算例策略", key="pol_save_case"):
-            solver_adapter.set_solver_policy(project=getattr(p, "name", ""),
-                                             case=case.get("name"),
-                                             prefer=pol_pref_sel, fallback=pol_fb_sel,
-                                             routes={"sdp": {"prefer": pol_pref_sel, "fallback": pol_fb_sel}})
-            st.rerun()
-        if pc2.button("清除当前算例策略", key="pol_clear_case"):
-            solver_adapter.reset_solver_policy(project=getattr(p, "name", ""),
-                                               case=case.get("name"))
-            st.rerun()
-        pol_path = st.text_input("策略导出/导入路径", value=str(Path(output_dir) / "solver_policy_export.json"), key="pol_path")
-        pol_imode = st.selectbox("导入模式", ["replace", "merge", "conflict"], key="pol_imode")
-        pe1, pe2 = st.columns(2)
-        if pe1.button("导出求解器策略", key="pol_export"):
-            solver_adapter.export_solver_policy(pol_path)
-            st.caption("已导出：" + pol_path)
-        if ss.get("_new_pass_once"):
-            st.warning("新口令（仅显示一次，请保存）：" + str(ss.get("_new_pass_once")))
-            ss._new_pass_once = None
-        try:
-            st.caption("策略密钥：" + str(solver_adapter.get_policy_key_info()))
-        except Exception:
-            pass
-        np_txt = st.text_input("密钥库新口令(空=随机)", value="", key="pol_newpass")
-        if st.button("轮换密钥库口令", key="pol_rotate_pass"):
+        if not is_admin():
+            st.caption("求解器策略、密钥与回放管理仅管理员可用；当前角色为只读。")
+        else:
             try:
-                _pr_ = solver_adapter.rotate_policy_key_passphrase(np_txt or None)
-                ss._new_pass_once = _pr_.get("new_passphrase")
+                _curpol = solver_adapter.get_effective_policy(getattr(p, "name", ""))
+            except Exception:
+                _curpol = {"prefer": "CLARABEL", "fallback": "SCS"}
+            _prefs = ["CLARABEL", "SCS"]
+            pp1, pp2 = st.columns(2)
+            pol_pref_sel = pp1.selectbox("求解器策略-优先", _prefs,
+                                         index=_prefs.index(_curpol.get("prefer", "CLARABEL")) if _curpol.get("prefer", "CLARABEL") in _prefs else 0,
+                                         key="pol_pref")
+            pol_fb_sel = pp2.selectbox("求解器策略-降级", _prefs,
+                                       index=_prefs.index(_curpol.get("fallback", "SCS")) if _curpol.get("fallback", "SCS") in _prefs else 1,
+                                       key="pol_fb")
+            pp3, pp4 = st.columns(2)
+            if pp3.button("保存当前工程求解器策略", key="pol_save"):
+                solver_adapter.set_solver_policy(project=getattr(p, "name", ""),
+                                                 prefer=pol_pref_sel, fallback=pol_fb_sel,
+                                                 routes={"sdp": {"prefer": pol_pref_sel, "fallback": pol_fb_sel}})
                 st.rerun()
-            except Exception as exc:
-                st.warning("口令轮换失败：" + str(exc))
-        nk_txt = st.text_input("策略新密钥(空=随机)", value="", key="pol_newkey")
-        if st.button("轮换求解器策略密钥", key="pol_rotate"):
-            try:
-                solver_adapter.rotate_policy_key(nk_txt or None)
-                st.caption("已轮换策略密钥")
+            if pp4.button("清除当前工程策略", key="pol_clear"):
+                solver_adapter.reset_solver_policy(project=getattr(p, "name", ""))
                 st.rerun()
-            except Exception as exc:
-                st.warning("轮换失败：" + str(exc))
-        if pe2.button("导入求解器策略", key="pol_import"):
+            if st.button("历史策略持续回放", key="pol_replay"):
+                ss.policy_replay_result = solver_adapter.continuous_policy_replay()
+                st.rerun()
+            if ss.policy_replay_result:
+                _rp = ss.policy_replay_result
+                st.caption("历史回放：" + str({"ok": _rp.get("result", {}).get("ok"),
+                                              "count": _rp.get("result", {}).get("count"),
+                                              "report": _rp.get("report_path")}))
+            pc1, pc2 = st.columns(2)
+            if pc1.button("保存当前算例策略", key="pol_save_case"):
+                solver_adapter.set_solver_policy(project=getattr(p, "name", ""),
+                                                 case=case.get("name"),
+                                                 prefer=pol_pref_sel, fallback=pol_fb_sel,
+                                                 routes={"sdp": {"prefer": pol_pref_sel, "fallback": pol_fb_sel}})
+                st.rerun()
+            if pc2.button("清除当前算例策略", key="pol_clear_case"):
+                solver_adapter.reset_solver_policy(project=getattr(p, "name", ""),
+                                                   case=case.get("name"))
+                st.rerun()
+            pol_name = st.text_input("策略导出文件名", value="solver_policy_export.json", key="pol_path")
+            pol_export_path = Path(output_dir) / Path(str(pol_name or "solver_policy_export.json")).name
+            if pol_export_path.suffix.lower() != ".json":
+                pol_export_path = pol_export_path.with_suffix(".json")
+            st.caption("导出位置：" + str(pol_export_path))
+            pol_imode = st.selectbox("导入模式", ["replace", "merge", "conflict"], key="pol_imode")
+            pol_upload = st.file_uploader("选择策略 JSON 文件", type=["json"], key="pol_upload")
+            pe1, pe2 = st.columns(2)
+            if pe1.button("导出求解器策略", key="pol_export"):
+                solver_adapter.export_solver_policy(str(pol_export_path))
+                st.caption("已导出：" + str(pol_export_path))
+            if ss.get("_new_pass_once"):
+                st.warning("新口令（仅显示一次，请保存）：" + str(ss.get("_new_pass_once")))
+                ss._new_pass_once = None
             try:
-                _imp = solver_adapter.import_solver_policy(pol_path, mode=pol_imode)
-                st.caption("已导入：" + pol_path + " · " + str(_imp.get("_import", {})))
-            except Exception as exc:
-                st.warning("导入失败：" + str(exc))
+                st.caption("策略密钥：" + str(solver_adapter.get_policy_key_info()))
+            except Exception:
+                pass
+            np_txt = st.text_input("密钥库新口令(空=随机)", value="", key="pol_newpass")
+            if st.button("轮换密钥库口令", key="pol_rotate_pass"):
+                try:
+                    _pr_ = solver_adapter.rotate_policy_key_passphrase(np_txt or None)
+                    ss._new_pass_once = _pr_.get("new_passphrase")
+                    st.rerun()
+                except Exception as exc:
+                    st.warning("口令轮换失败：" + str(exc))
+            nk_txt = st.text_input("策略新密钥(空=随机)", value="", key="pol_newkey")
+            if st.button("轮换求解器策略密钥", key="pol_rotate"):
+                try:
+                    solver_adapter.rotate_policy_key(nk_txt or None)
+                    st.caption("已轮换策略密钥")
+                    st.rerun()
+                except Exception as exc:
+                    st.warning("轮换失败：" + str(exc))
+            if pe2.button("导入求解器策略", key="pol_import"):
+                if pol_upload is None:
+                    st.warning("请先选择策略 JSON 文件。")
+                else:
+                    import tempfile
+                    _tmp_path = None
+                    try:
+                        with tempfile.NamedTemporaryFile(mode="wb", suffix=".json", prefix="pfbench_policy_",
+                                                         dir=str(output_dir), delete=False) as _tmp:
+                            _tmp.write(pol_upload.getvalue())
+                            _tmp_path = _tmp.name
+                        _imp = solver_adapter.import_solver_policy(_tmp_path, mode=pol_imode)
+                        st.caption("已导入：" + pol_upload.name + " · " + str(_imp.get("_import", {})))
+                    except Exception as exc:
+                        st.warning("导入失败：" + str(exc))
+                    finally:
+                        if _tmp_path:
+                            try:
+                                Path(_tmp_path).unlink(missing_ok=True)
+                            except OSError:
+                                pass
         try:
             st.caption("策略加载信息：" + str(solver_adapter.get_policy_load_info()))
         except Exception:
@@ -451,7 +475,7 @@ def render_advanced_panel(p, case, ss, output_dir):
                 st.warning(sp.get("message", "SOCP 不可用"))
             else:
                 st.caption("　".join(f"{k}：{v}" for k, v in sp["stats"].items()))
-                st.dataframe(sp["table"], hide_index=True, use_container_width=True)
+                st.dataframe(sp["table"], hide_index=True, width="stretch")
 
         m1, m2 = st.columns(2)
         if m1.button("AC 校核 SOCP/SDP 调度", key="opt_acverify"):
@@ -506,14 +530,14 @@ def render_advanced_panel(p, case, ss, output_dir):
                 st.warning(sv.get("message", "AC 校核失败"))
             else:
                 st.caption("　".join(f"{k}：{v}" for k, v in sv["stats"].items()))
-                st.dataframe(sv["table"], hide_index=True, use_container_width=True)
+                st.dataframe(sv["table"], hide_index=True, width="stretch")
         opf = ss.opf_result
         if opf:
             if not opf.get("ok"):
                 st.error(opf.get("message", "AC-OPF 失败"))
             else:
                 st.caption("　".join(f"{k}：{v}" for k, v in opf["stats"].items()))
-                st.dataframe(opf["table"], hide_index=True, use_container_width=True)
+                st.dataframe(opf["table"], hide_index=True, width="stretch")
         b0, b1, b2 = st.columns(3)
         net_lim = b0.checkbox("两阶段加入网络裕度约束", value=False, key="opt_netlim")
         two_stage = b1.button("两阶段随机优化（多储能+分段电价）", key="opt_2stage")
@@ -616,7 +640,7 @@ def render_advanced_panel(p, case, ss, output_dir):
                     st.markdown("**Pareto 前沿（电费-峰值）**")
                     st.caption(ss.pareto["stats"])
                     pdf_ = ss.pareto["table"]
-                    st.dataframe(pdf_, hide_index=True, use_container_width=True)
+                    st.dataframe(pdf_, hide_index=True, width="stretch")
                     st.scatter_chart(pdf_, x="最大上网功率(MW)", y="电费(元)", height=240)
                     knee = ss.pareto.get("knee") or {}
                     if knee:
@@ -628,7 +652,7 @@ def render_advanced_panel(p, case, ss, output_dir):
                     st.markdown("**ε-约束前沿**")
                     st.caption(ss.pareto_eps["stats"])
                     df_e = ss.pareto_eps["table"]
-                    st.dataframe(df_e, hide_index=True, use_container_width=True)
+                    st.dataframe(df_e, hide_index=True, width="stretch")
                     st.scatter_chart(df_e, x="峰值上限(MW)", y="电费(元)", height=240)
                     kk = ss.pareto_eps.get("knee") or {}
                     if kk:
@@ -636,7 +660,7 @@ def render_advanced_panel(p, case, ss, output_dir):
 
                 df_opt = opt["schedule"]
                 st.markdown("**调度结果**")
-                st.dataframe(df_opt.head(300), hide_index=True, use_container_width=True,
+                st.dataframe(df_opt.head(300), hide_index=True, width="stretch",
                              height=280, column_config=num_fmt(df_opt, "%.2f"))
                 ch = df_opt.set_index("时间")[["净负荷(MW)", "上网功率(MW)"]]
                 st.line_chart(ch, height=240)
@@ -665,7 +689,7 @@ def render_advanced_panel(p, case, ss, output_dir):
                     ss.eco_result = optimize.economics(p.net, s_, cape, capp, omr, int(life), hours_simulated=dur)
                 if ss.eco_result:
                     eco = ss.eco_result
-                    st.dataframe(pd.DataFrame([eco]), hide_index=True, use_container_width=True,
+                    st.dataframe(pd.DataFrame([eco]), hide_index=True, width="stretch",
                                  column_config=num_fmt(pd.DataFrame([eco]), "%.2f"))
 
     # ---------------- 电压协调
@@ -748,7 +772,7 @@ def render_advanced_panel(p, case, ss, output_dir):
                 st.caption(f"动作成本 {s_['分接头动作成本(元)']:,.0f} 元 + 二次项 "
                            f"{s_['磨损二次项(元)']:,.0f} 元 · 检修 {s_.get('检修次数', 0)} 次 / "
                            f"{s_.get('检修成本(元)', 0):,.0f} 元 · 预算阻止 {s_.get('因预算阻止次数', 0)}")
-                st.dataframe(ats["table"].head(200), hide_index=True, use_container_width=True,
+                st.dataframe(ats["table"].head(200), hide_index=True, width="stretch",
                              height=300, column_config=num_fmt(ats["table"], "%.4f"))
 
         ar = ss.avc_result
@@ -768,7 +792,7 @@ def render_advanced_panel(p, case, ss, output_dir):
                     cc[0].metric("分接头动作次数", s_.get("分接头动作次数", 0))
                     cc[1].metric("无功考核成本", f"{s_.get('无功考核成本(元)', 0):,.1f} 元")
                     cc[2].metric("考核总成本", f"{s_['考核总成本(元)']:,.1f} 元")
-                st.dataframe(ar["table"], hide_index=True, use_container_width=True,
+                st.dataframe(ar["table"], hide_index=True, width="stretch",
                              column_config=num_fmt(ar["table"], "%.3f"))
                 if len(ar["history"]):
-                    st.dataframe(ar["history"], hide_index=True, use_container_width=True)
+                    st.dataframe(ar["history"], hide_index=True, width="stretch")
