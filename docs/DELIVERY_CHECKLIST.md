@@ -65,8 +65,8 @@ remediation and frontend delivery evidence. Update it with each release.
 
 - Local Windows: 169 tests passed in ~105 s.
 - Ubuntu 24.04 WSL coverage: 169 tests passed (2 skipped), ~78% branch coverage in ~250 s.
-- GitHub Actions: pending the 5.18.0 PR/release; prior v5.17.1 CI passed.
-- Branch protection verified end to end on prior PRs.
+- GitHub Actions: PR #12 checks and main run 52065475848 passed (11 jobs).
+- Branch protection verified end to end on PR #12 (11 required checks).
 - Packaging: 5.18.0 wheel/sdist built locally (sdist includes docs/screenshots).
 
 ## Verification commands
