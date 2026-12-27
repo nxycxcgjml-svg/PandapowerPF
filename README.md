@@ -14,7 +14,7 @@
 
 ![工作台](docs/screenshots/dashboard.png)
 
-界面采用深色电力工作台主题：登录后先进入欢迎页，**一键体验**会打开 IEEE 9 示例并运行潮流；随后进入带项目状态、运行控制台、工程快照和功能地图的「工作台」。结果页提供越限清单、明细表与电压/负载率图表。
+界面采用柔和日光工作台主题：低饱和浅色背景、清晰层次和高对比文字，适合长时间阅读；登录后先进入欢迎页，**一键体验**会打开 IEEE 9 示例并运行潮流；随后进入带项目状态、运行控制台、工程快照和功能地图的「工作台」。结果页提供越限清单、明细表与电压/负载率图表。
 
 首次使用请阅读 [用户指南](docs/USER_GUIDE.md)；当前登录账号由管理员发放。
 
@@ -26,7 +26,7 @@
 2. 浏览器打开 <http://127.0.0.1:8501>，输入管理员分配的本地账号（当前部署已启用多用户认证）；
 3. 首次使用直接点击「⚡ 一键体验：打开 IEEE 9 并运行潮流」，或从侧栏打开示例/新建工程；
 4. 在「计算」页调整算例并运行，在「结果」「单线图」「报告」页查看；
-5. 在「高级分析」页做时序、N-1、保护配合、方案对比。
+5. 在「高级分析」页做时序、N-1、保护配合、方案对比；在「新能源接入」页建模光伏/风电/储能/充电站并评估接入。
 
 命令行方式：
 
@@ -47,7 +47,7 @@ cd <PFBench 仓库目录>
 .\.venv\Scripts\python.exe ci_verify.py                 # 本地矩阵验证（读取工作流并运行全部组）
 ```
 
-当前全量回归共 169 个测试；覆盖率门禁为 75%，本版本实测约 78%。本地质量检查：
+当前全量回归共 176 个测试；覆盖率门禁为 75%，本版本实测约 78%。本地质量检查：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install ruff mypy pre-commit
@@ -126,6 +126,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 │  ├─ maintenance_inputs.py 检修排班输入与高级参数校验接口
 │  ├─ optimize.py         储能优化调度（LP/滚动/随机/MPC）与策略对比
 │  ├─ optimize_scenarios.py 场景生成/削减与价格辅助
+│  ├─ renewable_integration.py 新能源接入容量、场景影响与资产汇总
 │  ├─ avc.py              多场站无功电压协调（灵敏度+最小二乘）
 │  ├─ socp.py             多场景/联合/最小峰值等通用 SOCP 接口
 │  ├─ socp_distflow.py    DistFlow SOCP 求解器
@@ -142,7 +143,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 │  └─ cli.py              命令行入口
 ├─ ui\app.py              Streamlit 主界面
 ├─ ui\dashboard.py        工作台与欢迎页
-├─ ui\theme.py            深色主题与视觉组件
+├─ ui\theme.py            柔和日光主题与视觉组件
+├─ ui\renewable_panel.py  光伏/风电/储能/充电站建模与接入分析
 ├─ ui\parsers.py          界面文本解析辅助函数
 ├─ ui\session.py          界面会话与工程打开/创建/保存
 ├─ ui\advanced_panel.py   高级分析面板（时序/N-1/保护/对比/优化/AVC）
@@ -191,7 +193,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 ## 三、基础功能
 
 ### 1. 建模
-母线、线路、变压器、负荷、发电机、新能源、**储能**、外部电网（含短路容量、R/X）、并联补偿、开关。
+母线、线路、变压器、负荷、发电机、新能源、**储能**、**充电站**、外部电网（含短路容量、R/X）、并联补偿、开关。
 表格可直接编辑、增删行；点「应用修改并重建电网」后写入工程并保存。
 
 ### 2. 储能与逆变器无功控制
@@ -213,7 +215,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 
 ---
 
-## 四、高级分析（本次新增）
+## 四、新能源与充电站接入
+
+顶部「新能源接入」标签页提供：
+
+1. **资产建模**：集中管理光伏/风电（PV/WP）、储能和充电站；支持表格编辑和快速添加表单。
+2. **接入容量**：对选定母线增加 PV/风电/充电负荷，二分搜索满足电压、设备负载率和可选反向送电限制的最大接入容量；支持全母线扫描。
+3. **接入影响**：按倍数缩放光伏、风电、充电站和常规负荷，评估最低/最高电压、最大负载率、反向送电和越限项。
+
+充电站按 `单桩功率 × 充电桩数 × 同时率` 计算接入负荷，并据此生成无功和 pandapower 负荷；模型会随工程保存，并参与常规潮流和其他分析。
+
+![新能源接入](docs/screenshots/renewable.png)
+
+## 五、高级分析
 
 ### 1. 时序仿真（8760h）
 - 生成典型年曲线：日双峰负荷、周末降低、光伏正弦、风电平滑随机；
@@ -285,7 +299,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 
 ---
 
-## 五、地理接线图与数据交换
+## 六、地理接线图与数据交换
 
 ### 1. 地理接线图
 - 自动使用母线经纬度坐标；没有坐标时生成示意布局并标注「示意坐标」；
@@ -305,7 +319,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 
 ---
 
-## 六、与 PowerFactory 的概念对照
+## 七、与 PowerFactory 的概念对照
 
 | PowerFactory | 本平台 |
 |---|---|
@@ -323,7 +337,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 
 ---
 
-## 七、Python 脚本接口
+## 八、Python 脚本接口
 
 ```python
 import sys
@@ -351,7 +365,7 @@ geo.render(p.net, "geo.png", "地理接线图")
 
 ---
 
-## 八、常见问题
+## 九、常见问题
 
 **Q：双击后窗口一闪而过？**
 右键 `start.bat` → 编辑，保留最后的 `if errorlevel 1 pause`；或在 PowerShell 中运行 `.\start.ps1` 看报错。
@@ -374,7 +388,7 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-## 九、许可与致谢
+## 十、许可与致谢
 
 - PFBench 自身以 **MIT License** 发布，详见 [LICENSE](LICENSE)。
 - 第三方依赖许可与归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；其中 pandapower 为 BSD-3-Clause，Streamlit 为 Apache-2.0，openpyxl 为 MIT。
@@ -382,4 +396,4 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 ---
 
-版本 5.18.0 · 2026-12-27
+版本 5.19.0 · 2026-12-27

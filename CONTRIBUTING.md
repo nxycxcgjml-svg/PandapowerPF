@@ -46,7 +46,7 @@ pre-commit run --all-files
 ```
 
 CI enforces a 75% branch coverage gate, Ruff bug-finding rules, mypy on core
-interfaces and the security scans. The current suite is about 169 tests.
+interfaces and the security scans. The current suite is about 176 tests.
 
 ## Code conventions
 

@@ -76,6 +76,16 @@ class CIWorkflowTest(unittest.TestCase):
                      "docs/KNOWN_LIMITATIONS.md", "docs/DELIVERY_CHECKLIST.md"):
             self.assertTrue((Path(BASE) / name).exists(), name)
 
+    def test_comfortable_daylight_theme_configuration(self):
+        import tomllib
+
+        data = tomllib.loads((Path(BASE) / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
+        theme = data["theme"]
+        self.assertEqual(theme["base"], "light")
+        self.assertEqual(theme["backgroundColor"].upper(), "#F4F7FB")
+        self.assertEqual(theme["textColor"].upper(), "#1F2937")
+        self.assertNotEqual(theme["backgroundColor"], "#07111F")
+
     def test_release_workflow_governance(self):
         path = Path(BASE) / ".github" / "workflows" / "release.yml"
         with open(path, "r", encoding="utf-8") as fh:

@@ -19,6 +19,7 @@ _RESULT_STATE_KEYS = (
     "pareto_eps", "avc_ts", "opf_result", "socp_result", "socp_verify",
     "adapter_test", "policy_replay_result", "geo_path", "geojson_path",
     "csv_zip", "json_path", "xlsx_path", "html_path", "maint_plan",
+    "integration_capacity", "integration_scan", "integration_impact",
     "_new_pass_once", "flash",
 )
 
@@ -96,6 +97,9 @@ def _init_state():
     ss.setdefault("socp_verify", None)
     ss.setdefault("adapter_test", None)
     ss.setdefault("policy_replay_result", None)
+    ss.setdefault("integration_capacity", None)
+    ss.setdefault("integration_scan", None)
+    ss.setdefault("integration_impact", None)
     ss.setdefault("_new_pass_once", None)
 
 def load_project(path: Path):

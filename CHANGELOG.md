@@ -3,6 +3,45 @@
 All notable changes to PFBench are documented here. The project follows
 [Semantic Versioning](https://semver.org/) and dates use ISO 8601.
 
+## [5.19.0] - 2026-12-27
+
+### Added
+
+- Comfortable soft-daylight workbench theme replacing the dark default:
+  low-saturation backgrounds, clear hierarchy, high-contrast text, white cards,
+  calmer inputs/buttons and a light branded login page.
+- Renewable and charging-station modeling:
+  - PV/wind filtered sgen editor and quick-add form;
+  - storage editor and quick-add form with power/energy/SOC fields;
+  - new charging-station model (single-charger kW, charger count, simultaneity
+    factor, power factor), persisted as a custom pandapower net table and
+    represented by generated load elements.
+- New `pfbench.renewable_integration` module: asset summary/table, single-bus
+  binary-search hosting capacity, full-bus hosting scan, and PV/wind/charging/
+  load scenario impact assessment with voltage, thermal, loss, reverse-power
+  and violation metrics.
+- New UI tab 「新能源接入」 with asset modeling, hosting-capacity and impact
+  sub-tabs, result tables/charts, plus 5 backend tests and a UI availability test.
+- Light-theme screenshots, renewable-panel documentation and a new sample
+  project `示例工程 - 新能源接入` containing PV, wind, storage and charging assets.
+
+### Changed
+
+- Top-level navigation now includes 「新能源接入」 between advanced analysis and
+  import/export; the modeling tab also lists charging stations.
+- CSV import/export includes the charging-station table; project save/load
+  preserves the custom charging table; load result views exclude charging
+  loads from the regular load table.
+- README, user guide, architecture, operations/limitations and delivery
+  checklist updated for 5.19.0 (176 tests, 78% coverage).
+
+### Notes
+
+- Charging stations are a static aggregate load model, not a stochastic EV
+  session simulator; hosting capacity uses static load-flow constraints.
+- Storage dispatch remains in the existing optimization/AVC modules; modeling
+  and asset summaries include storage.
+
 ## [5.18.0] - 2026-12-27
 
 ### Added

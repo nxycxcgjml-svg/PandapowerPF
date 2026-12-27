@@ -1,6 +1,6 @@
 # Known Limitations
 
-The following limits are known at release 5.18.0. They should be included in
+The following limits are known at release 5.19.0. They should be included in
 delivery acceptance decisions and not silently assumed as delivered features.
 
 ## Scope relative to DIgSILENT PowerFactory
@@ -34,6 +34,19 @@ every PowerFactory model, controller, protection device or study object.
   session's results only and warns/clears stale results when context changes.
 - Project names are normalized/sanitized and existing directories are never
   overwritten; imports choose a unique name instead of replacing a project.
+
+## Renewable and charging models
+
+- Charging stations use a static aggregate load model (`single charger kW ×
+  count × simultaneity factor`), not a stochastic EV arrival/session model.
+  Voltage/thermal hosting capacity is a static load-flow binary search, not a
+  dynamic stability or protection study.
+- Storage is modeled as a pandapower storage element with power/energy/SOC
+  fields; hosting capacity evaluates voltage/thermal/reverse-power constraints
+  for incremental PV/wind/charging capacity, while storage dispatch remains in
+  the existing optimization/A-VC/advanced modules.
+- Result artifacts and assessment results are session-scoped and are intentionally
+  not persisted into project files.
 
 ## Solver and optimization
 
