@@ -52,8 +52,8 @@ items and their evidence. Update it with each release.
 
 - Local Windows: 161 tests passed in ~104 s.
 - Ubuntu 24.04 WSL coverage: 161 tests passed (1 skipped), ~79% branch coverage in ~192 s.
-- GitHub Actions: pending the 5.17.0 PR/release; prior 5.16.0 run 51977033590 passed (11 jobs).
-- Branch protection enabled and verified via API; first protected PR will verify required checks end to end.
+- GitHub Actions: PR #9 required checks passed; main run 52029393969 passed (11 jobs).
+- Branch protection enabled and verified end to end: PR #9 merged only after all 11 required checks passed.
 - Packaging: 5.17.0 wheel and sdist built locally.
 
 ## Verification commands
