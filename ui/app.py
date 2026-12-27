@@ -23,6 +23,7 @@ from pfbench.core import (DEFAULT_CASE, WORKSPACE, Project, ProjectLoadError,  #
                           ProjectSaveError, list_projects, safe_name, validate_tables, build_net)
 from pfbench.logging_utils import new_request_id, setup_logging  # noqa: E402
 from pfbench.paths import OUTPUT_DIR  # noqa: E402
+from pfbench import auth  # noqa: E402
 from pfbench.labels import CALC_LABELS, ELEMENT_LABELS, SCHEMAS  # noqa: E402
 from ui.parsers import (_parse_list,
                        _parse_crew_hours,
@@ -43,7 +44,7 @@ from ui.parsers import (_parse_list,
                        _parse_crew_days,
                        _parse_slots_int,
                        _parse_windows)
-from ui.session import _init_state, create_project, load_project, save_project
+from ui.session import _init_state, can_edit, create_project, load_project, save_project
 from ui.formatting import num_fmt
 from ui.io_panel import render_io_panel
 from ui.log_panel import render_log_panel
@@ -68,9 +69,27 @@ div[data-testid="stMetricValue"]{font-size:1.45rem}
 """, unsafe_allow_html=True)
 
 
-# ----------------------------------------------------------------------------- 访问控制（可选）
+# ----------------------------------------------------------------------------- 访问控制
+_AUTH_ON = auth.auth_required()
+if _AUTH_ON and not st.session_state.get("_pfbench_user"):
+    st.markdown("## 用户登录")
+    st.caption("该界面已启用多用户认证；请使用管理员分配的本地用户名和密码登录。")
+    with st.form("pfbench_login"):
+        _user = st.text_input("用户名", key="login_user")
+        _pass = st.text_input("密码", type="password", key="login_pass")
+        _submitted = st.form_submit_button("登录")
+    if _submitted:
+        _rec = auth.authenticate(_user, _pass)
+        if _rec:
+            st.session_state["_pfbench_user"] = _rec["username"]
+            st.session_state["_pfbench_role"] = _rec["role"]
+            st.rerun()
+        else:
+            st.error("用户名或密码错误。")
+    st.stop()
+
 _ACCESS_TOKEN = os.environ.get("PFBENCH_UI_ACCESS_TOKEN", "")
-if _ACCESS_TOKEN and not st.session_state.get("_pfbench_ui_authenticated", False):
+if not _AUTH_ON and _ACCESS_TOKEN and not st.session_state.get("_pfbench_ui_authenticated", False):
     st.markdown("## 访问受控")
     st.caption("该界面设置了访问令牌；请向管理员获取。")
     _entered = st.text_input("访问令牌", type="password", key="ui_access_token")
@@ -99,6 +118,28 @@ project: Project | None = ss.project
 with st.sidebar:
     st.markdown(f"## ⚡ {APP_NAME}")
     st.caption(f"v{__version__} · pandapower 计算内核")
+    if _AUTH_ON and st.session_state.get("_pfbench_user"):
+        st.caption(f"用户：{st.session_state.get('_pfbench_user')} · 角色：{st.session_state.get('_pfbench_role')}")
+        if st.button("退出登录", key="ui_logout", use_container_width=True):
+            st.session_state.pop("_pfbench_user", None)
+            st.session_state.pop("_pfbench_role", None)
+            st.rerun()
+        if st.session_state.get("_pfbench_role") == "admin":
+            with st.expander("用户管理"):
+                for _u in auth.list_users():
+                    st.caption(f"{_u['username']} · {_u['role']}")
+                with st.form("pfbench_add_user"):
+                    _nu = st.text_input("新用户名", key="new_user_name")
+                    _np = st.text_input("初始密码（至少 8 位）", type="password", key="new_user_pass")
+                    _nr = st.selectbox("角色", auth.ROLES, index=1, key="new_user_role")
+                    _add = st.form_submit_button("创建用户")
+                if _add:
+                    try:
+                        auth.create_user(_nu, _np, role=_nr)
+                        st.success("用户已创建")
+                        st.rerun()
+                    except ValueError as _exc:
+                        st.error(str(_exc))
 
     projects = list_projects()
     names = [p.name for p in projects]
@@ -109,7 +150,7 @@ with st.sidebar:
         if c1.button("打开", use_container_width=True):
             load_project(WORKSPACE / sel)
             st.rerun()
-        if c2.button("删除", use_container_width=True):
+        if c2.button("删除", use_container_width=True, disabled=not can_edit()):
             import shutil
             shutil.rmtree(WORKSPACE / sel, ignore_errors=True)
             if ss.path and ss.path.name == sel:
@@ -119,7 +160,7 @@ with st.sidebar:
     with st.expander("＋ 新建工程", expanded=not names):
         new_name = st.text_input("工程名称", value=f"新建工程 {len(names) + 1}", key="new_name")
         tpl = st.selectbox("起始模板", list(templates.BUILDERS), index=2, key="new_tpl")
-        if st.button("创建工程", type="primary", use_container_width=True):
+        if st.button("创建工程", type="primary", use_container_width=True, disabled=not can_edit()):
             create_project(new_name, tpl)
             st.rerun()
 
@@ -134,18 +175,18 @@ with st.sidebar:
         project.active_case = int(idx)
         with st.expander("算例管理"):
             nn = st.text_input("新算例名称", value=f"算例 {len(project.cases) + 1}", key="case_new_name")
-            if st.button("新建算例", use_container_width=True):
+            if st.button("新建算例", use_container_width=True, disabled=not can_edit()):
                 project.cases.append({**DEFAULT_CASE, "name": nn})
                 project.active_case = len(project.cases) - 1
                 save_project()
                 st.rerun()
-            if len(project.cases) > 1 and st.button("删除当前算例", use_container_width=True):
+            if len(project.cases) > 1 and st.button("删除当前算例", use_container_width=True, disabled=not can_edit()):
                 project.cases.pop(idx)
                 project.active_case = 0
                 save_project()
                 st.rerun()
         st.divider()
-        if st.button("💾 保存工程", use_container_width=True):
+        if st.button("💾 保存工程", use_container_width=True, disabled=not can_edit()):
             save_project()
             st.success("工程已保存")
         st.caption(f"路径：{ss.path}")
@@ -260,7 +301,7 @@ with tabs[1]:
     ss.dirty = True
 
     c1, c2, c3 = st.columns([1.2, 1, 2])
-    if c1.button("✅ 应用修改并重建电网", type="primary", use_container_width=True):
+    if c1.button("✅ 应用修改并重建电网", type="primary", use_container_width=True, disabled=not can_edit()):
         errs = validate_tables(ss.tables)
         if errs:
             for e in errs:
@@ -346,7 +387,7 @@ with tabs[2]:
         vmax = c2.number_input("电压上限(p.u.)", value=float(case.get("max_vm_pu", 1.05)), step=0.01, format="%.3f")
         limb = c3.number_input("负载率上限(%)", value=float(case.get("max_loading_percent", 100.0)), step=5.0)
 
-        submitted = st.form_submit_button("保存设置", use_container_width=False)
+        submitted = st.form_submit_button("保存设置", use_container_width=False, disabled=not can_edit())
 
     if submitted:
         case.update({"algorithm": algo if calc_label == "loadflow" else case.get("algorithm", "nr"),

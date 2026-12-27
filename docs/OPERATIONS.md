@@ -69,6 +69,11 @@ survives the user session.
 - Optional UI access token: `PFBENCH_UI_ACCESS_TOKEN`; when set, the Streamlit
   UI requires that bearer value before showing project pages. Default is unset
   for localhost use.
+- Multi-user authentication: set `PFBENCH_AUTH_REQUIRED=1` (the start scripts
+  read `output/auth_config.json`) and maintain users with
+  `tools/manage_users.py` or the admin sidebar form. Users/roles live in
+  `output/users.json`; passwords are PBKDF2-HMAC-SHA256 hashes. Roles are
+  `admin`, `operator`, `viewer` (read-only). Logout is available in the sidebar.
 - Secret redaction covers keys containing token/password/secret/authorization
   and common GitHub/AWS/bearer patterns in messages and structured fields.
 
@@ -89,7 +94,8 @@ Back up at least:
 - `workspace/` (projects);
 - `policy_key.json`, `policy_env.json` (solver keys, if used);
 - `output/remote_log_token.txt` and TLS private keys (if configured);
-- `solver_policy.json` if applicable.
+- `solver_policy.json` if applicable;
+- `output/users.json` and `output/auth_config.json` (local multi-user auth).
 
 Each project keeps `net.json.bak` / `project.json.bak`. A corrupted current
 project is restored automatically from those backups on the next load; the
@@ -122,6 +128,8 @@ configured downstream.
 3. Pull or copy the new release, then run `.\setup.ps1` if requirements changed.
 4. Run `ci_tests.py` and `ci_verify.py` on the target machine.
 5. Start the platform and check the version in the sidebar.
+6. If multi-user mode is enabled, sign in with an admin account and review
+   `tools/manage_users.py list` users/roles; rotate initial passwords.
 
 ## Troubleshooting
 
@@ -135,10 +143,12 @@ configured downstream.
 
 ## Service ownership
 
-- The Streamlit UI and log receiver are started and supervised by the
-  `PFBench Services` login shortcut (`tools/service_watchdog.ps1`); they are not
-  registered as Windows services.
-- If higher durability is required, wrap the watchdog in a Windows service or
-  scheduled task with restart policy.
+- The Streamlit UI and log receiver are started and supervised by
+  `tools/service_watchdog.ps1`; a login shortcut is the fallback on the current
+  machine. An administrator can install it as a SYSTEM startup scheduled task
+  with `tools/install_service_task.ps1` (restart settings included), removing
+  the user-session dependency.
+- Docker Desktop is installed for container workflows and starts with the
+  user session; the log receiver itself is a native Python process.
 - Docker Desktop is installed for container workflows and starts with the
   user session; the log receiver itself is a native Python process.

@@ -16,6 +16,14 @@ $tokenFile = Join-Path $base 'output\remote_log_token.txt'
 if (Test-Path $tokenFile) {
     $env:PFBENCH_REMOTE_LOG_TOKEN = (Get-Content $tokenFile -Raw).Trim()
 }
+$authCfg = Join-Path $base 'output\auth_config.json'
+if (Test-Path $authCfg) {
+    $ac = Get-Content $authCfg -Raw | ConvertFrom-Json
+    if ($ac.enabled) {
+        $env:PFBENCH_AUTH_REQUIRED = '1'
+        if ($ac.users_file) { $env:PFBENCH_USERS_FILE = $ac.users_file }
+    }
+}
 $env:PYTHONPATH = $base
 $outLog = Join-Path $base 'output\logs\platform.stdout.log'
 $errLog = Join-Path $base 'output\logs\platform.stderr.log'

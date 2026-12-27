@@ -37,7 +37,7 @@ cd <PFBench 仓库目录>
 .\.venv\Scripts\python.exe ci_verify.py                 # 本地矩阵验证（读取工作流并运行全部组）
 ```
 
-当前全量回归约 157 个测试；覆盖率门禁为 75%，本版本实测约 79%。本地质量检查：
+当前全量回归约 161 个测试；覆盖率门禁为 75%，本版本实测约 79%。本地质量检查：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install ruff mypy pre-commit
@@ -46,7 +46,7 @@ cd <PFBench 仓库目录>
 pre-commit run --all-files
 ```
 
-CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行，并包含覆盖率门禁、质量检查（ruff/mypy）、依赖审计、Bandit 和秘密扫描任务。
+CI 工作流在 Windows/Linux 上按 `core`、`ui`、`policy`、`engineering` 四组并行执行，并包含覆盖率门禁、质量检查（ruff/mypy）、依赖审计、Bandit 和秘密扫描任务。仓库已公开，并对 `main` 启用了必需检查、管理员同样受约束的分支保护和 PR 流程。
 
 启动时日志同时写入文本文件 `output/logs/pfbench.log` 与 JSONL 结构化日志 `output/logs/pfbench.jsonl`。结构化日志支持检索：
 
@@ -78,6 +78,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 运行配置的 token 与 CA 路径保存在 `output\remote_log_token.txt` 和 `output\remote_logs\tls\ca.crt`，这些文件均不应提交到仓库。客户端必须信任 CA；远程接收端建议保持私有网络和防火墙限制。运维细节见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
 
 服务守护与指标：`tools/service_watchdog.ps1` 通过 Windows 登录启动，检查 8501/9500 端口并在服务退出时重启；它每轮调用 `tools/health_monitor.py` 写入 `output/logs/ops_health.jsonl`，异常写入 `ops_alerts.jsonl` 并可配置 `PFBENCH_ALERT_WEBHOOK`。日志敏感字段会脱敏，轮转日志默认保留 30 天（`PFBENCH_LOG_RETENTION_DAYS`）。需要临时对外暴露界面时，可设置 `PFBENCH_UI_ACCESS_TOKEN` 启用访问令牌门禁。
+
+多用户访问：设置 `PFBENCH_AUTH_REQUIRED=1`（或由启动脚本读取 `output/auth_config.json`）后，界面要求本地用户名/密码；用户与角色保存在 `output/users.json`，密码使用加盐 PBKDF2-HMAC-SHA256。角色为 `admin` / `operator` / `viewer`，`viewer` 为只读。管理员可在侧栏创建用户，也可用 [tools/manage_users.py](tools/manage_users.py) 管理。当前本机已启用认证，初始账号见 `output/initial_credentials.txt`（不提交仓库）。
+
+安全防护：Pillow 13.0.0 的 ImageMath CVE-2026-137940 上游已合并但尚未发布；PFBench 在包导入时禁用未使用的 ImageMath 求值入口。上游发布修复版后升级 Pillow 并移除该防护。24/7 运行可由管理员执行 `tools/install_service_task.ps1` 注册 SYSTEM 开机计划任务，替代用户登录会话中的 watchdog。
 
 ---
 
@@ -122,6 +126,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 │  ├─ peaks.py            峰值曲线、容量灵敏度和自适应误差界
 │  ├─ cut_pool.py         PWL 割平面池持久化与版本迁移
 │  ├─ paths.py            输出/工作区路径与环境变量配置
+│  ├─ auth.py             本地多用户/角色存储（PBKDF2）
+│  ├─ runtime_guard.py    Pillow ImageMath 运行时防护
 │  ├─ logging_utils.py    统一日志配置（文本/JSONL、请求 ID 与集中检索）
 │  └─ cli.py              命令行入口
 ├─ ui\app.py              Streamlit 主界面
@@ -157,7 +163,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start_log_receiver.p
 │  ├─ start_platform.ps1  界面后台启动脚本
 │  ├─ service_watchdog.ps1 服务守护与登录自启动
 │  ├─ health_monitor.py   健康指标与告警
-│  └─ secret_scan.py      仓库密钥扫描
+│  ├─ secret_scan.py      仓库密钥扫描
+│  ├─ manage_users.py     本地用户管理 CLI
+│  └─ install_service_task.ps1 注册 SYSTEM 开机计划任务（需管理员）
 └─ .github\
    ├─ workflows\regression.yml  GitHub Actions 自动回归
    ├─ workflows\release.yml    标签触发的构建与发布
@@ -356,8 +364,8 @@ pandapower 的性能提示，不影响结果；如需加速可安装兼容版本
 
 - PFBench 自身以 **MIT License** 发布，详见 [LICENSE](LICENSE)。
 - 第三方依赖许可与归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；其中 pandapower 为 BSD-3-Clause，Streamlit 为 Apache-2.0，openpyxl 为 MIT。
-- 交付、架构、运维、已知限制与检查清单见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/OPERATIONS.md](docs/OPERATIONS.md)、[docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md)、[docs/DELIVERY_CHECKLIST.md](docs/DELIVERY_CHECKLIST.md)。
+- 交付、架构、运维、已知限制、PowerFactory 能力边界与检查清单见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/OPERATIONS.md](docs/OPERATIONS.md)、[docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md)、[docs/POWERFACTORY_PARITY.md](docs/POWERFACTORY_PARITY.md)、[docs/DELIVERY_CHECKLIST.md](docs/DELIVERY_CHECKLIST.md)。
 
 ---
 
-版本 5.16.0 · 2026-12-27
+版本 5.17.0 · 2026-12-27

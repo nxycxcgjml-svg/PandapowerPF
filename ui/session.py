@@ -13,6 +13,19 @@ from pfbench.core import (WORKSPACE, Project, ProjectLoadError, ProjectSaveError
 
 _LOGGER = logging.getLogger("pfbench.ui")
 
+
+
+def can_edit() -> bool:
+    role = st.session_state.get("_pfbench_role")
+    return role in (None, "admin", "operator")
+
+
+def _require_edit() -> bool:
+    if can_edit():
+        return True
+    st.error("当前用户为只读角色（viewer），不能创建、修改、保存或删除工程。")
+    return False
+
 def _init_state():
     ss = st.session_state
     ss.setdefault("project", None)
@@ -60,6 +73,8 @@ def load_project(path: Path):
     return True
 
 def create_project(name: str, template: str):
+    if not _require_edit():
+        return False
     net = templates.BUILDERS[template]()
     p = Project.create(name, net)
     try:
@@ -74,6 +89,8 @@ def create_project(name: str, template: str):
     return True
 
 def save_project():
+    if not _require_edit():
+        return False
     p = st.session_state.project
     if p is None:
         return False

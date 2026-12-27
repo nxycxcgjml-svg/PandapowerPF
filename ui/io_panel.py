@@ -9,13 +9,14 @@ import streamlit as st
 
 from pfbench import io_formats
 from pfbench.core import WORKSPACE, Project, safe_name
-from ui.session import load_project
+from ui.session import can_edit, load_project
 
 _LOGGER = logging.getLogger("pfbench.ui")
 
 
 def render_io_panel(p, ss, output_dir):
     output_dir = str(output_dir)
+    _can_edit = can_edit()
     st.subheader("导入 / 导出")
     st.caption("CSV 工程包可在本平台或其他工具间交换；CGMES 支持导入（需 CIM XML 文件）。")
 
@@ -60,7 +61,7 @@ def render_io_panel(p, ss, output_dir):
         st.markdown("**CSV 工程包（.zip）**")
         up_zip = st.file_uploader("选择 CSV 压缩包", type=["zip"], key="up_csv")
         new_name_csv = st.text_input("导入后的工程名", value="CSV 导入工程", key="csv_name")
-        if up_zip is not None and st.button("导入 CSV 工程", key="do_csv"):
+        if up_zip is not None and st.button("导入 CSV 工程", key="do_csv", disabled=not _can_edit):
             try:
                 tmp = Path(output_dir) / "_upload_csv.zip"
                 tmp.write_bytes(up_zip.read())
@@ -79,7 +80,7 @@ def render_io_panel(p, ss, output_dir):
         st.markdown("**CGMES / CIM（.xml，可多选）**")
         up_xml = st.file_uploader("选择 CIM XML 文件", type=["xml"], accept_multiple_files=True, key="up_cim")
         new_name_cim = st.text_input("导入后的工程名", value="CGMES 导入工程", key="cim_name")
-        if up_xml and st.button("导入 CGMES", key="do_cim"):
+        if up_xml and st.button("导入 CGMES", key="do_cim", disabled=not _can_edit):
             try:
                 files = []
                 for f in up_xml:
@@ -100,7 +101,7 @@ def render_io_panel(p, ss, output_dir):
     st.divider()
     st.markdown("**pandapower JSON（.json）**")
     up_json = st.file_uploader("选择 JSON 文件", type=["json"], key="up_json")
-    if up_json is not None and st.button("导入 JSON 工程", key="do_json"):
+    if up_json is not None and st.button("导入 JSON 工程", key="do_json", disabled=not _can_edit):
         try:
             fp = Path(output_dir) / "_upload.json"
             fp.write_bytes(up_json.read())

@@ -49,11 +49,14 @@ with authentication, rate limiting and network ACLs.
 
 ## Platform exposure
 
-The Streamlit UI binds to `127.0.0.1` by default. It has an optional single
-shared access token via `PFBENCH_UI_ACCESS_TOKEN` for controlled remote
-exposure, but no multi-user identity/role model. Do not expose it directly to
-the public internet. Use a reverse proxy with authentication, TLS termination
-and access logs if multi-user or remote access is required.
+The Streamlit UI binds to `127.0.0.1` by default. It supports optional
+multi-user local authentication (`PFBENCH_AUTH_REQUIRED=1`), with PBKDF2-
+HMAC-SHA256 password hashes in `output/users.json` and roles `admin`,
+`operator`, `viewer`; `viewer` is read-only. A single shared token via
+`PFBENCH_UI_ACCESS_TOKEN` remains available for simple controlled exposure.
+Do not expose the UI directly to the public internet; use a TLS reverse proxy
+and network ACLs for remote access. The user file contains no plaintext
+passwords and should be backed up and ACL-restricted like other private files.
 
 ## Dependency and CI security
 
@@ -63,6 +66,9 @@ and access logs if multi-user or remote access is required.
   a repository secret scan (`tools/secret_scan.py`).
 - Security findings should be triaged before release; do not suppress a finding
   without a documented reason.
-- Documented exception (2026-12-26): Pillow 13.0.0, CVE-2026-137940, has no
-  fixed release available at the time of scanning. CI ignores that ID; the
-  dependency should be raised as soon as a fix is published.
+- Pillow 13.0.0, CVE-2026-137940: upstream fix PR #10641 is merged but no fixed
+  release is published yet. PFBench disables the unused ImageMath eval paths
+  at package import (`pfbench/runtime_guard.py`) and the Dependabot alert is
+  marked not reachable. CI retains the documented `pip-audit` exception until a
+  fixed Pillow release is available; remove the guard and exception together
+  when upgrading.
