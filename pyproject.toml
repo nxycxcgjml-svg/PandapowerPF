@@ -21,12 +21,12 @@ classifiers = [
   "Topic :: Scientific/Engineering",
 ]
 dependencies = [
-  "numpy==2.4.6",
+  "numpy==2.6.0",
   "pandas==2.3.3",
   "scipy==1.18.1",
   "pandapower==3.5.6",
-  "streamlit==1.68.0",
-  "cvxpy==1.9.4",
+  "streamlit==1.69.0",
+  "cvxpy==1.10.0",
   "cryptography==51.0.1",
   "matplotlib==3.11.2",
   "networkx==3.7",
